@@ -1,0 +1,40 @@
+---
+config:
+  theme: neutral
+---
+flowchart LR
+    subgraph browser["Browser"]
+        xterm["xterm.js<br/>(left pane)"]
+        iframe["preview iframe<br/>(right pane)"]
+    end
+    subgraph box["Your machine / VPS"]
+        copilot["copilot.py<br/>HTTP + WebSocket"]
+        daemon["minirex daemon<br/>owns the PTYs"]
+        claude["claude<br/>(session per conversation)"]
+        preview["preview_server.py<br/>(its own session)"]
+        files[("diagrams/*.mmd")]
+    end
+    xterm <-->|"WebSocket: raw PTY bytes"| copilot
+    iframe -->|"HTTP /proxy/PORT/"| copilot
+    copilot <-->|"unix socket: attach, watch"| daemon
+    daemon <-->|PTY| claude
+    daemon -. "port discovery" .-> preview
+    copilot -->|"TCP splice"| preview
+    claude -->|edits| files
+    preview -->|reads| files
+
+    classDef ui fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef server fill:#ffedd5,stroke:#ea580c,color:#7c2d12
+    classDef core fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+    classDef agent fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+    classDef render fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef store fill:#fef9c3,stroke:#ca8a04,color:#713f12
+    classDef zone fill:#f8fafc,stroke:#94a3b8,stroke-dasharray:4 3
+
+    class xterm,iframe ui
+    class copilot server
+    class daemon core
+    class claude agent
+    class preview render
+    class files store
+    class browser,box zone

@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mermaid preview</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bar: #f6f8fa; --line: #d0d7de; --ink: #1f2328; --muted: #656d76; --accent: #0969da; --bad: #cf222e; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: #fff; }
+  body { display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: var(--bar); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  #tabs { display: flex; gap: 4px; flex-wrap: wrap; flex: 1; min-width: 0; }
+  .tab { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 3px 9px; cursor: pointer; white-space: nowrap; color: var(--ink); font: inherit; }
+  .tab.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .tab.bad::after { content: " ●"; color: var(--bad); }
+  .tab.fresh { animation: flash 1.2s ease-out; }
+  @keyframes flash { from { background: #fff8c5; } to { background: #fff; } }
+  .tools { display: flex; gap: 4px; align-items: center; color: var(--muted); }
+  .tools button { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 3px 8px; cursor: pointer; font: inherit; }
+  .tools label { display: flex; gap: 4px; align-items: center; cursor: pointer; }
+  #stage { flex: 1; overflow: auto; position: relative; }
+  #canvas { min-width: 100%; min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 16px; }
+  #canvas svg { display: block; }
+  #error { display: none; position: absolute; left: 12px; right: 12px; bottom: 12px; background: #ffebe9; border: 1px solid #ff8182; color: var(--bad);
+           border-radius: 8px; padding: 10px 12px; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; max-height: 40%; overflow: auto; }
+  #empty { color: var(--muted); text-align: center; padding: 40px; }
+  #empty code { background: var(--bar); padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <div id="tabs"></div>
+  <div class="tools">
+    <label title="Switch to whichever diagram changed most recently"><input type="checkbox" id="follow" checked> follow edits</label>
+    <button id="zout" title="Zoom out">−</button>
+    <button id="zfit" title="Fit to pane">fit</button>
+    <button id="zin" title="Zoom in">+</button>
+    <button id="dl" title="Download SVG">SVG ↓</button>
+  </div>
+</header>
+<div id="stage">
+  <div id="canvas"><div id="empty">Waiting for diagrams… ask Claude to draw something.<br>Files appear here as <code>diagrams/*.mmd</code>.</div></div>
+  <div id="error"></div>
+</div>
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+
+mermaid.initialize({ startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true, theme: "default" });
+
+const $ = (id) => document.getElementById(id);
+const EMPTY = $("canvas").innerHTML;
+let files = [];            // [{name, mtime, size}]
+let current = decodeURIComponent((location.hash.match(/file=([^&]+)/) || [])[1] || "");
+let shown = { name: "", mtime: 0 };   // what is rendered right now
+let newest = 0;            // highest mtime seen, for "follow edits"
+let zoom = 0;              // 0 = fit
+let renderSeq = 0;
+const bad = new Set();
+
+function pick(name) {
+  current = name;
+  history.replaceState(null, "", "#file=" + encodeURIComponent(name));
+  drawTabs();
+  refresh();
+}
+
+function drawTabs(fresh) {
+  const tabs = $("tabs");
+  tabs.innerHTML = "";
+  for (const f of files) {
+    const b = document.createElement("button");
+    b.className = "tab" + (f.name === current ? " on" : "") + (bad.has(f.name) ? " bad" : "") + (f.name === fresh ? " fresh" : "");
+    b.textContent = f.name.replace(/\.mmd$/, "");
+    b.title = f.name;
+    b.onclick = () => { $("follow").checked = false; pick(f.name); };
+    tabs.appendChild(b);
+  }
+}
+
+async function poll() {
+  try {
+    const st = await (await fetch("api/state", { cache: "no-store" })).json();
+    files = st.files;
+    const latest = files.reduce((a, f) => (f.mtime > (a ? a.mtime : -1) ? f : a), null);
+    let fresh = null;
+    if (latest && latest.mtime > newest) {
+      if (newest && $("follow").checked) { current = latest.name; fresh = latest.name; history.replaceState(null, "", "#file=" + encodeURIComponent(current)); }
+      newest = latest.mtime;
+    }
+    if (!files.some((f) => f.name === current)) current = latest ? latest.name : "";
+    drawTabs(fresh);
+    await refresh();
+  } catch (e) { /* preview server restarting; try again */ }
+  setTimeout(poll, 800);
+}
+
+async function refresh() {
+  const f = files.find((x) => x.name === current);
+  if (!f) {          // no diagrams (yet, or they were all deleted)
+    if (shown.name) { $("canvas").innerHTML = EMPTY; $("error").style.display = "none"; shown = { name: "", mtime: 0 }; }
+    return;
+  }
+  if (shown.name === f.name && shown.mtime === f.mtime) return;
+  const text = await (await fetch("api/file?name=" + encodeURIComponent(f.name), { cache: "no-store" })).text();
+  const seq = ++renderSeq;
+  try {
+    await mermaid.parse(text);
+    const { svg } = await mermaid.render("m" + seq, text);
+    if (seq !== renderSeq) return;
+    $("canvas").innerHTML = svg;
+    $("error").style.display = "none";
+    bad.delete(f.name);
+    report(f.name, true, null);
+    applyZoom();
+  } catch (e) {
+    if (seq !== renderSeq) return;
+    const msg = String((e && (e.message || e.str)) || e);
+    // Keep the last good render of the SAME file visible above the error; another file's would mislead.
+    if (shown.name !== f.name) $("canvas").innerHTML = '<div id="empty">This diagram doesn\'t render yet.</div>';
+    $("error").textContent = f.name + ": " + msg;
+    $("error").style.display = "block";
+    bad.add(f.name);
+    report(f.name, false, msg);
+    document.querySelectorAll("body > [id^=dm]").forEach((n) => n.remove());   // mermaid's stray error nodes
+  }
+  shown = { name: f.name, mtime: f.mtime };
+  drawTabs();
+}
+
+function report(file, ok, error) {
+  fetch("api/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ file, ok, error }) }).catch(() => {});
+}
+
+function applyZoom() {
+  const svg = $("canvas").querySelector("svg");
+  if (!svg) return;
+  const vb = (svg.getAttribute("viewBox") || "").split(/[\s,]+/).map(Number);
+  if (vb.length !== 4 || !vb[2]) return;
+  const [w, h] = [vb[2], vb[3]];
+  const stage = $("stage");
+  const scale = zoom || Math.min((stage.clientWidth - 32) / w, (stage.clientHeight - 32) / h, 2);
+  svg.style.maxWidth = "none";
+  svg.setAttribute("width", Math.max(1, w * scale));
+  svg.setAttribute("height", Math.max(1, h * scale));
+}
+
+function currentScale() {
+  const svg = $("canvas").querySelector("svg");
+  const vb = svg && (svg.getAttribute("viewBox") || "").split(/[\s,]+/).map(Number);
+  return svg && vb[2] ? Number(svg.getAttribute("width")) / vb[2] : 1;
+}
+
+$("zin").onclick = () => { zoom = currentScale() * 1.25; applyZoom(); };
+$("zout").onclick = () => { zoom = currentScale() / 1.25; applyZoom(); };
+$("zfit").onclick = () => { zoom = 0; applyZoom(); };
+new ResizeObserver(() => { if (!zoom) applyZoom(); }).observe($("stage"));
+$("dl").onclick = () => {
+  const svg = $("canvas").querySelector("svg");
+  if (!svg) return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([svg.outerHTML], { type: "image/svg+xml" }));
+  a.download = (current || "diagram").replace(/\.mmd$/, "") + ".svg";
+  a.click();
+};
+
+poll();
+</script>
+</body>
+</html>

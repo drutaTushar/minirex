@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Excalidraw preview</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bar: #f6f8fa; --line: #d0d7de; --ink: #1f2328; --muted: #656d76; --accent: #6965db; --bad: #cf222e; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); }
+  body { display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: var(--bar); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  #tabs { display: flex; gap: 4px; flex-wrap: wrap; flex: 1; min-width: 0; }
+  .tab { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 3px 9px; cursor: pointer; white-space: nowrap; font: inherit; color: var(--ink); }
+  .tab.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .tab.bad::after { content: " ●"; color: var(--bad); }
+  .tools { display: flex; gap: 8px; align-items: center; color: var(--muted); }
+  .tools label { display: flex; gap: 4px; align-items: center; cursor: pointer; }
+  #status { min-width: 70px; text-align: right; }
+  #status.dirty { color: #9a6700; }
+  #banner, #error { display: none; padding: 8px 10px; border-bottom: 1px solid var(--line); gap: 8px; align-items: center; }
+  #banner { background: #fff8c5; }
+  #banner button { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 3px 9px; cursor: pointer; font: inherit; }
+  #error { background: #ffebe9; color: var(--bad); font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
+  #wrap { flex: 1; min-height: 0; position: relative; }
+  #app { position: absolute; inset: 0; }
+  #empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); pointer-events: none; z-index: 5; }
+</style>
+<script src="https://unpkg.com/react@18.2.0/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@excalidraw/excalidraw@0.17.6/dist/excalidraw.production.min.js"></script>
+</head>
+<body>
+<header>
+  <div id="tabs"></div>
+  <div class="tools">
+    <label title="Switch to whichever drawing changed most recently"><input type="checkbox" id="follow" checked> follow edits</label>
+    <span id="status"></span>
+  </div>
+</header>
+<div id="banner">Claude changed this drawing while you were editing it.
+  <button id="take-theirs">Load Claude's version</button>
+  <button id="keep-mine">Keep mine (overwrite)</button>
+</div>
+<div id="error"></div>
+<div id="wrap">
+  <div id="app"></div>
+  <div id="empty">Waiting for drawings… ask Claude to sketch something.</div>
+</div>
+<script>
+const { Excalidraw, restoreElements, serializeAsJSON, getSceneVersion } = ExcalidrawLib;
+const $ = (id) => document.getElementById(id);
+const h = React.createElement;
+
+let api = null;
+let files = [];
+let current = decodeURIComponent((location.hash.match(/file=([^&]+)/) || [])[1] || "");
+let shown = { name: "", mtime: 0 };  // file currently on the canvas
+let lastText = "";                   // its content as we last loaded or saved it
+let loadedVersion = -1;              // scene version right after load/save
+let newest = 0;
+let touched = false;                 // the user pointed/typed on the canvas since load
+let dirty = false;
+let conflict = false;
+let saveTimer = null;
+const bad = new Set();
+
+function setStatus(text, cls) { $("status").textContent = text; $("status").className = cls || ""; }
+function showError(msg) { $("error").textContent = msg; $("error").style.display = msg ? "flex" : "none"; }
+
+function drawTabs() {
+  const tabs = $("tabs");
+  tabs.innerHTML = "";
+  for (const f of files) {
+    const b = document.createElement("button");
+    b.className = "tab" + (f.name === current ? " on" : "") + (bad.has(f.name) ? " bad" : "");
+    b.textContent = f.name.replace(/\.excalidraw$/, "");
+    b.title = f.name;
+    b.onclick = async () => { $("follow").checked = false; await flush(); current = f.name; remember(); drawTabs(); refresh(); };
+    tabs.appendChild(b);
+  }
+}
+function remember() { history.replaceState(null, "", "#file=" + encodeURIComponent(current)); }
+
+async function poll() {
+  try {
+    const st = await (await fetch("api/state", { cache: "no-store" })).json();
+    files = st.files;
+    $("empty").style.display = files.length ? "none" : "flex";
+    const latest = files.reduce((a, f) => (f.mtime > (a ? a.mtime : -1) ? f : a), null);
+    if (latest && latest.mtime > newest) {
+      if (newest && $("follow").checked && latest.name !== current && !dirty) { current = latest.name; remember(); }
+      newest = latest.mtime;
+    }
+    if (!files.some((f) => f.name === current)) current = latest ? latest.name : "";
+    drawTabs();
+    await refresh();
+  } catch (e) { /* preview server restarting */ }
+  setTimeout(poll, 800);
+}
+
+async function refresh() {
+  const f = files.find((x) => x.name === current);
+  if (!f || !api || conflict) return;
+  if (shown.name === f.name && shown.mtime === f.mtime) return;
+  const text = await (await fetch("api/file?name=" + encodeURIComponent(f.name), { cache: "no-store" })).text();
+  if (shown.name === f.name && text === lastText) { shown.mtime = f.mtime; return; }   // our own save
+  if (shown.name === f.name && dirty) {       // changed on disk under the user's unsaved edits
+    conflict = true;
+    $("banner").style.display = "flex";
+    return;
+  }
+  load(f, text);
+}
+
+function load(f, text) {
+  const switching = shown.name !== f.name;
+  shown = { name: f.name, mtime: f.mtime };
+  lastText = text;
+  let scene;
+  try {
+    scene = JSON.parse(text);
+    if (!scene || !Array.isArray(scene.elements)) throw new Error('top-level "elements" array is missing');
+    const elements = restoreElements(scene.elements, null, { refreshDimensions: true, repairBindings: true });
+    const bg = scene.appState && scene.appState.viewBackgroundColor;
+    api.updateScene({ elements, appState: bg ? { viewBackgroundColor: bg } : {} });
+    if (scene.files && Object.keys(scene.files).length) api.addFiles(Object.values(scene.files));
+    api.history.clear();                  // so undo can't bring back another file's elements
+    if (switching) requestAnimationFrame(() => api.scrollToContent(api.getSceneElements(), { fitToContent: true }));
+    loadedVersion = getSceneVersion(api.getSceneElements());
+    touched = dirty = false;
+    bad.delete(f.name);
+    showError("");
+    setStatus("loaded");
+    report(f.name, true, null);
+  } catch (e) {
+    bad.add(f.name);
+    showError(f.name + ": " + e.message);
+    report(f.name, false, String(e.message || e));
+  }
+  drawTabs();
+}
+
+function onChange(elements) {
+  if (!shown.name || !touched || conflict) return;
+  if (getSceneVersion(elements) === loadedVersion) return;
+  dirty = true;
+  setStatus("unsaved…", "dirty");
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 1200);
+}
+
+async function save() {
+  clearTimeout(saveTimer);
+  if (!dirty || !shown.name) return;
+  const name = shown.name;
+  const elements = api.getSceneElements();
+  const text = serializeAsJSON(elements, api.getAppState(), api.getFiles(), "local");
+  setStatus("saving…", "dirty");
+  try {
+    const r = await (await fetch("api/file?name=" + encodeURIComponent(name), { method: "PUT", body: text })).json();
+    if (shown.name === name) {
+      lastText = text;
+      shown.mtime = r.mtime;
+      loadedVersion = getSceneVersion(elements);
+      dirty = false;
+      setStatus("saved");
+    }
+  } catch (e) {
+    setStatus("save failed", "dirty");
+  }
+}
+async function flush() { if (dirty && !conflict) await save(); }
+
+function report(file, ok, error) {
+  fetch("api/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ file, ok, error }) }).catch(() => {});
+}
+
+$("take-theirs").onclick = () => { conflict = dirty = false; $("banner").style.display = "none"; shown.mtime = -1; refresh(); };
+$("keep-mine").onclick = async () => { conflict = false; $("banner").style.display = "none"; await save(); };
+for (const ev of ["pointerdown", "keydown", "paste", "drop"]) $("app").addEventListener(ev, () => { touched = true; }, true);
+document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); save(); } }, true);
+window.addEventListener("beforeunload", () => { if (dirty) save(); });
+
+function App() {
+  return h(Excalidraw, {
+    excalidrawAPI: (a) => { if (!api) { api = a; poll(); } },
+    onChange,
+    UIOptions: { canvasActions: { loadScene: false } },
+  });
+}
+ReactDOM.createRoot($("app")).render(h(App));
+</script>
+</body>
+</html>

@@ -16,6 +16,7 @@ Commands
     minirex ls                             list sessions
     minirex kill NAME                      SIGHUP the session's process group
     minirex debug NAME [--history]         watch the raw byte streams, annotated
+    minirex watch                          stream session + listening-port events (JSON lines)
     minirex decode [FILE]                  annotate raw bytes from a file/stdin or a .cast recording
     minirex bridge                         stdin/stdout <-> daemon socket (used over ssh)
 
@@ -42,7 +43,7 @@ import threading
 import time
 import tty
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"     # 0.2: session meta, `watch` op, listening-port discovery, env unset on `new`
 BASE_DIR = os.environ.get("MINIREX_DIR") or os.path.join(os.path.expanduser("~"), ".minirex")
 SOCK_PATH = os.path.join(BASE_DIR, "daemon.sock")
 LOG_PATH = os.path.join(BASE_DIR, "daemon.log")
@@ -51,6 +52,7 @@ CAST_DIR = os.path.join(BASE_DIR, "casts")
 HISTORY_MAX = 512 * 1024          # raw output kept per session for replay on attach
 CLIENT_BUFFER_MAX = 8 * 1024 * 1024
 MAX_FRAME = 16 * 1024 * 1024
+PORT_POLL = 1.0                   # seconds between listening-port scans while someone watches
 
 # ---------------------------------------------------------------------------
 # Wire protocol: [type:1 byte][length:4 bytes big-endian][payload]
@@ -63,7 +65,8 @@ T_RESIZE = 5   # c->s  JSON {"rows":..,"cols":..}
 T_EXIT = 6     # s->c  JSON {"status":..}
 T_TAP_IN = 7   # s->c  (debug clients only) input bytes written to the PTY by anyone
 T_DETACH = 8   # c->s  empty
-T_INFO = 9     # s->c  JSON notices for debug clients (resize, attach, detach)
+T_INFO = 9     # s->c  JSON notices: for debug clients (resize, attach, detach) and
+               #       watch clients (new, exit, ports)
 
 HDR = struct.Struct("!BI")
 
@@ -486,6 +489,81 @@ def describe(tok, direction):
 
 
 # ---------------------------------------------------------------------------
+# Listening-port discovery (Linux /proc). A session "owns" every TCP port that a
+# process in its tree listens on: the app itself, or anything it started, e.g. a
+# dev server Claude launched. Clients like copilot use this to find servers to show.
+# ---------------------------------------------------------------------------
+def _proc_addr(hexaddr):
+    raw = bytes.fromhex(hexaddr)
+    if len(raw) == 4:
+        return socket.inet_ntop(socket.AF_INET, raw[::-1])
+    raw = b"".join(raw[i:i + 4][::-1] for i in range(0, 16, 4))
+    return socket.inet_ntop(socket.AF_INET6, raw)
+
+
+def _cmdline(pid):
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            return f.read().replace(b"\0", b" ").decode("utf-8", "replace").strip()[:200]
+    except OSError:
+        return ""
+
+
+def scan_ports(roots):
+    """roots: {session name: pid}. Returns {session name: [{port, host, pid, cmd}, ...]}.
+    Blocking; the daemon runs it in a worker thread."""
+    if not os.path.isdir("/proc/net"):
+        return {}                         # not Linux: no discovery (macOS would need lsof)
+    listening = {}                        # socket inode -> (port, address)
+    for name in ("tcp", "tcp6"):
+        try:
+            with open(f"/proc/net/{name}") as f:
+                lines = f.read().splitlines()[1:]
+        except OSError:
+            continue
+        for line in lines:
+            p = line.split()
+            if len(p) > 9 and p[3] == "0A":                 # 0A = TCP_LISTEN
+                addr, port = p[1].rsplit(":", 1)
+                listening[p[9]] = (int(port, 16), _proc_addr(addr))
+    children = {}
+    for d in os.listdir("/proc"):
+        if d.isdigit():
+            try:
+                with open(f"/proc/{d}/stat", "rb") as f:
+                    st = f.read()
+                ppid = int(st[st.rfind(b")") + 2:].split()[1])   # comm may contain spaces/parens
+            except (OSError, ValueError, IndexError):
+                continue
+            children.setdefault(ppid, []).append(int(d))
+    out = {}
+    for name, root in roots.items():
+        found, stack, seen = {}, [root], set()
+        while stack:
+            pid = stack.pop()
+            if pid in seen:
+                continue
+            seen.add(pid)
+            stack.extend(children.get(pid, ()))
+            try:
+                fds = os.listdir(f"/proc/{pid}/fd")
+            except OSError:
+                continue
+            for fd in fds:
+                try:
+                    link = os.readlink(f"/proc/{pid}/fd/{fd}")
+                except OSError:
+                    continue
+                if link.startswith("socket:[") and link[8:-1] in listening:
+                    port, addr = listening[link[8:-1]]
+                    if port not in found:
+                        host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(addr, addr)
+                        found[port] = {"port": port, "host": host, "pid": pid, "cmd": _cmdline(pid)}
+        out[name] = sorted(found.values(), key=lambda x: x["port"])
+    return out
+
+
+# ---------------------------------------------------------------------------
 # Daemon
 # ---------------------------------------------------------------------------
 REPLAY_MODES = [1049, 1047, 47, 1, 1000, 1002, 1003, 1006, 1004, 2004]
@@ -575,9 +653,11 @@ class Conn:
 
 
 class Session:
-    def __init__(self, daemon, name, argv, cwd, env, rows, cols, record):
+    def __init__(self, daemon, name, argv, cwd, env, rows, cols, record, meta=None):
         self.daemon, self.name, self.argv = daemon, name, argv
         self.cwd, self.env = cwd, env
+        self.meta = meta or {}    # opaque JSON a client attaches (copilot: app, role, conversation id)
+        self.ports = []           # listening TCP ports in this session's process tree
         self.rows, self.cols = rows, cols
         self.clients = set()
         self.driver = None
@@ -683,6 +763,7 @@ class Session:
             self.cast.close()
             self.cast = None
         self.daemon.sessions.pop(self.name, None)
+        self.daemon.notify_watchers({"event": "exit", "session": self.name, "status": self.exit_status})
         log(f"session {self.name} exited ({self.exit_status})")
 
     # -- input / size -------------------------------------------------------
@@ -772,12 +853,39 @@ class Session:
                 "clients": sum(1 for c in self.clients if c.mode == "rw"),
                 "watchers": sum(1 for c in self.clients if c.mode == "debug"),
                 "title": self.modes.title, "alt_screen": self.modes.in_alt,
-                "created": self.created, "cast": getattr(self, "cast_path", None)}
+                "created": self.created, "cast": getattr(self, "cast_path", None),
+                "cwd": self.cwd, "meta": self.meta, "ports": self.ports}
 
 
 class Daemon:
     def __init__(self):
         self.sessions = {}
+        self.watchers = set()     # `watch` clients: get new/exit/ports events for every session
+
+    def notify_watchers(self, obj):
+        for c in list(self.watchers):
+            c.send(T_INFO, json.dumps(obj).encode())
+
+    async def refresh_ports(self):
+        roots = {n: s.pid for n, s in self.sessions.items() if s.pid and s.fd is not None}
+        if not roots:
+            return
+        try:
+            found = await asyncio.get_running_loop().run_in_executor(None, scan_ports, roots)
+        except Exception as e:      # discovery is best-effort; never take the daemon down
+            log(f"port scan failed: {e!r}")
+            return
+        for name, ports in found.items():
+            s = self.sessions.get(name)
+            if s is not None and ports != s.ports:
+                s.ports = ports
+                self.notify_watchers({"event": "ports", "session": name, "ports": ports})
+
+    async def poll_ports(self):
+        while True:
+            await asyncio.sleep(PORT_POLL)
+            if self.watchers:
+                await self.refresh_ports()
 
     async def handle(self, reader, writer):
         conn = None
@@ -790,7 +898,18 @@ class Daemon:
             if op == "ping":
                 writer.write(jpack(T_RESP, {"ok": True, "version": VERSION, "pid": os.getpid()}))
             elif op == "ls":
+                await self.refresh_ports()
                 writer.write(jpack(T_RESP, {"ok": True, "sessions": [s.info() for s in self.sessions.values()]}))
+            elif op == "watch":
+                conn = Conn(reader, writer, "watch")
+                await self.refresh_ports()
+                writer.write(jpack(T_RESP, {"ok": True, "sessions": [s.info() for s in self.sessions.values()]}))
+                self.watchers.add(conn)
+                try:
+                    while not conn.closed:
+                        await read_frame(reader)     # nothing expected; returns when the client goes
+                finally:
+                    self.watchers.discard(conn)
             elif op == "kill":
                 s = self.sessions.get(req.get("name"))
                 if not s:
@@ -808,15 +927,20 @@ class Daemon:
                 else:
                     env = dict(os.environ)
                     env.pop("MINIREX_SESSION", None)
+                    for k in req.get("unset") or []:     # e.g. markers of the shell that started the daemon
+                        env.pop(str(k), None)
                     env.update(req.get("env") or {})
                     env["MINIREX_SESSION"] = name
                     argv = req.get("argv") or [env.get("SHELL", "/bin/sh")]
+                    meta = req.get("meta") if isinstance(req.get("meta"), dict) else {}
                     s = Session(self, name, argv, req.get("cwd") or os.path.expanduser("~"), env,
-                                int(req.get("rows", 24)), int(req.get("cols", 80)), bool(req.get("record")))
+                                int(req.get("rows", 24)), int(req.get("cols", 80)), bool(req.get("record")),
+                                meta)
                     s.start()
                     self.sessions[name] = s
                     log(f"session {name} started: pid {s.pid} {argv}")
                     writer.write(jpack(T_RESP, {"ok": True, "session": s.info()}))
+                    self.notify_watchers({"event": "new", "session": s.info()})
             elif op in ("attach", "debug"):
                 s = self.sessions.get(req.get("name"))
                 if not s:
@@ -893,6 +1017,7 @@ async def run_daemon():
     old = os.umask(0o077)
     server = await asyncio.start_unix_server(d.handle, path=SOCK_PATH)
     os.umask(old)
+    poller = asyncio.get_running_loop().create_task(d.poll_ports())
     log(f"minirex daemon {VERSION} listening on {SOCK_PATH} (pid {os.getpid()})")
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -900,6 +1025,7 @@ async def run_daemon():
         loop.add_signal_handler(sig, stop.set)
     async with server:
         await stop.wait()
+    poller.cancel()
     for s in list(d.sessions.values()):
         try:
             os.killpg(os.getpgid(s.pid), signal.SIGHUP)
@@ -1205,6 +1331,7 @@ def main():
     p.add_argument("--foreground", action="store_true")
     sub.add_parser("bridge")
     sub.add_parser("ls")
+    sub.add_parser("watch", help="stream session and listening-port events as JSON lines")
     p = sub.add_parser("kill")
     p.add_argument("name")
     p = sub.add_parser("attach")
@@ -1260,8 +1387,22 @@ def main():
                 print("no sessions")
             for s in rows:
                 title = f'  "{s["title"]}"' if s["title"] else ""
+                ports = "  ports " + ",".join(str(p["port"]) for p in s["ports"]) if s.get("ports") else ""
                 print(f'{s["name"]:<12} pid {s["pid"]:<7} {s["cols"]}x{s["rows"]:<4} '
-                      f'{s["clients"]} attached, {s["watchers"]} watching  {" ".join(s["cmd"])}{title}')
+                      f'{s["clients"]} attached, {s["watchers"]} watching  {" ".join(s["cmd"])}{title}{ports}')
+        elif args.cmd == "watch":
+            tr = await connect(args)
+            resp = await tr.request({"op": "watch"})
+            print(json.dumps({"event": "sessions", "sessions": resp.get("sessions", [])}), flush=True)
+            try:
+                while True:
+                    t, data = await read_frame(tr.reader)
+                    if t == T_INFO:
+                        print(data.decode(), flush=True)
+            except (asyncio.IncompleteReadError, ConnectionError):
+                pass
+            finally:
+                tr.close()
         elif args.cmd == "kill":
             tr = await connect(args)
             resp = await tr.request({"op": "kill", "name": args.name})
