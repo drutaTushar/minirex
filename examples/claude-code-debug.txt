@@ -1,0 +1,582 @@
+-- watching cc: claude  80x24  (Ctrl-C to stop; this view is read-only)
+-- {"event": "attach", "client": "c95792", "mode": "debug", "rows": 24, "cols": 80}
+17:14:52.792 <- app output (13 bytes)
+  ESC 7 | save cursor
+  CSI r | set scroll region
+  ESC 8 | restore cursor
+  CSI ?25h | set +cursor visible
+17:14:52.950 <- app output (24 bytes)
+  CSI ?2004h | set +bracketed paste
+  CSI ?2031h | set +colour-scheme updates
+  CSI ?1004h | set +focus in/out events
+17:14:52.954 <- app output (16 bytes)
+  OSC 0;Claude Code | set icon+window title: "Claude Code"
+17:14:52.993 <- app output (1065 bytes)
+  CSI ?1049h | set +alt screen + save cursor
+  CSI 2J | erase whole screen
+  CSI H | cursor to row;col
+  CSI ?1000h | set +mouse: clicks
+  CSI ?1002h | set +mouse: drag
+  CSI ?1003h | set +mouse: all motion
+  CSI ?1006h | set +mouse: SGR coords
+  CSI ?25l | reset -cursor visible
+  CSI ?25l | reset -cursor visible
+  CSI H | cursor to row;col
+  CR
+  CSI 1B | cursor down 1
+  CSI 38;2;215;119;87m | fg #d77757
+  ' ▐'
+  CSI 48;2;0;0;0m | bg #000000
+  '▛███▛█'
+  CSI 12G | cursor to column 12
+  CSI 39m | default fg
+  CSI 49m | default bg
+  CSI 1m | bold
+  'Claude Code'
+  CSI 24G | cursor to column 24
+  CSI 22m | normal weight
+  CSI 38;2;153;153;153m | fg #999999
+  'v2.1.337'
+  CR
+  CSI 1B | cursor down 1
+  CSI 38;2;215;119;87m | fg #d77757
+  '▝▜'
+  CSI 48;2;0;0;0m | bg #000000
+  '█████'
+  CSI 49m | default bg
+  '█▀'
+  CSI 12G | cursor to column 12
+  CSI 38;2;153;153;153m | fg #999999
+  'Opus 5.5 · API Usage Billing'
+  CR
+  CSI 1B | cursor down 1
+  CSI 38;2;215;119;87m | fg #d77757
+  ' ▝▝   ▝▝ '
+  CSI 12G | cursor to column 12
+  CSI 38;2;153;153;153m | fg #999999
+  '~/work'
+  CR
+  CSI 60C | cursor right 60
+  CSI 16B | cursor down 16
+  '◐ medium · /effort'
+  CR
+  CSI 1B | cursor down 1
+  CSI 38;2;136;136;136m | fg #888888
+  '────────────────────────────────────────────────────────────────────────────────'
+  CR
+  CSI 1B | cursor down 1
+  CSI 39m | default fg
+  '❯\xa0'
+  CSI 7m | reverse
+  ' '
+  CR
+  CSI 1B | cursor down 1
+  CSI 27m | no reverse
+  CSI 38;2;136;136;136m | fg #888888
+  '────────────────────────────────────────────────────────────────────────────────'
+  CR
+  CSI 2C | cursor right 2
+  CSI 1B | cursor down 1
+  CSI 38;2;153;153;153m | fg #999999
+  '⏸ manual mode on · ? for shortcuts · ← for agents'
+  CSI 39m | default fg
+  CSI 24;1H | cursor to row;col 24;1
+  CSI 22;3H | cursor to row;col 22;3
+-- {"event": "resize", "rows": 30, "cols": 100}
+-- {"event": "attach", "client": "c63536", "mode": "rw", "rows": 30, "cols": 100}
+17:14:53.006 <- app output (32 bytes)
+  CSI ?1000h | set +mouse: clicks
+  CSI ?1002h | set +mouse: drag
+  CSI ?1003h | set +mouse: all motion
+  CSI ?1006h | set +mouse: SGR coords
+17:14:53.026 <- app output (1130 bytes)
+  CSI 2J | erase whole screen
+  CSI H | cursor to row;col
+  CR
+  CSI 1B | cursor down 1
+  CSI 38;2;215;119;87m | fg #d77757
+  ' ▐'
+  CSI 48;2;0;0;0m | bg #000000
+  '▛███▛█'
+  CSI 12G | cursor to column 12
+  CSI 39m | default fg
+  CSI 49m | default bg
+  CSI 1m | bold
+  'Claude Code'
+  CSI 24G | cursor to column 24
+  CSI 22m | normal weight
+  CSI 38;2;153;153;153m | fg #999999
+  'v2.1.337'
+  CR
+  CSI 1B | cursor down 1
+  CSI 38;2;215;119;87m | fg #d77757
+  '▝▜'
+  CSI 48;2;0;0;0m | bg #000000
+  '█████'
+  CSI 49m | default bg
+  '█▀'
+  CSI 12G | cursor to column 12
+  CSI 38;2;153;153;153m | fg #999999
+  'Opus 5.5 · API Usage Billing'
+  CR
+  CSI 1B | cursor down 1
+  CSI 38;2;215;119;87m | fg #d77757
+  ' ▝▝   ▝▝ '
+  CSI 12G | cursor to column 12
+  CSI 38;2;153;153;153m | fg #999999
+  '~/work'
+  CR
+  CSI 80C | cursor right 80
+  CSI 22B | cursor down 22
+  '◐ medium · /effort'
+  CR
+  CSI 1B | cursor down 1
+  CSI 38;2;136;136;136m | fg #888888
+  '────────────────────────────────────────────────────────────────────────────────────────────────────'
+  CR
+  CSI 1B | cursor down 1
+  CSI 39m | default fg
+  '❯\xa0'
+  CSI 7m | reverse
+  ' '
+  CR
+  CSI 1B | cursor down 1
+  CSI 27m | no reverse
+  CSI 38;2;136;136;136m | fg #888888
+  '────────────────────────────────────────────────────────────────────────────────────────────────────'
+  CR
+  CSI 2C | cursor right 2
+  CSI 1B | cursor down 1
+  CSI 38;2;153;153;153m | fg #999999
+  '⏸ manual mode on · ? for shortcuts · ← for agents'
+  CSI 39m | default fg
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;3H | cursor to row;col 28;3
+17:14:53.067 <- app output (9 bytes)
+  CSI >0q | query terminal version (XTVERSION)
+  CSI ?u | query kitty keyboard flags
+17:14:53.067 <- app output (12 bytes)
+  OSC 7501;? | OSC 7501: query
+  CSI c | device attributes query
+17:14:53.145 <- app output (135 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 1B | cursor down 1
+  CSI 38;2;215;119;87m | fg #d77757
+  '▗▟'
+  CSI 48;2;215;119;87m | bg #d77757
+  CSI 38;2;0;0;0m | fg #000000
+  '▂'
+  CSI 7G | cursor to column 7
+  '▂'
+  CSI 9G | cursor to column 9
+  CSI 49m | default bg
+  CSI 38;2;215;119;87m | fg #d77757
+  '▄'
+  CR
+  CSI 1B | cursor down 1
+  ' '
+  CSI 9G | cursor to column 9
+  '▘'
+  CSI 39m | default fg
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;3H | cursor to row;col 28;3
+17:14:53.393 <- app output (254 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 1B | cursor down 1
+  '         '
+  CR
+  CSI 1C | cursor right 1
+  CSI 1B | cursor down 1
+  CSI 38;2;215;119;87m | fg #d77757
+  '▐'
+  CSI 48;2;215;119;87m | bg #d77757
+  CSI 38;2;0;0;0m | fg #000000
+  '▂'
+  CSI 7G | cursor to column 7
+  '▂'
+  CSI 48;2;0;0;0m | bg #000000
+  CSI 38;2;215;119;87m | fg #d77757
+  '█'
+  CSI 39m | default fg
+  CSI 49m | default bg
+  ' '
+  CR
+  CSI 1B | cursor down 1
+  CSI 38;2;153;153;153m | fg #999999
+  '~'
+  CSI 38;2;215;119;87m | fg #d77757
+  '▜'
+  CSI 48;2;0;0;0m | bg #000000
+  '█████'
+  CSI 49m | default bg
+  '█'
+  CSI 38;2;153;153;153m | fg #999999
+  '~'
+  CSI 39m | default fg
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;3H | cursor to row;col 28;3
+17:14:53.519 <- app output (263 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 1B | cursor down 1
+  CSI 38;2;215;119;87m | fg #d77757
+  ' ▐'
+  CSI 48;2;215;119;87m | bg #d77757
+  CSI 38;2;0;0;0m | fg #000000
+  '▂'
+  CSI 48;2;0;0;0m | bg #000000
+  CSI 38;2;215;119;87m | fg #d77757
+  '███'
+  CSI 48;2;215;119;87m | bg #d77757
+  CSI 38;2;0;0;0m | fg #000000
+  '▂'
+  CSI 48;2;0;0;0m | bg #000000
+  CSI 38;2;215;119;87m | fg #d77757
+  '█'
+  CR
+  CSI 1B | cursor down 1
+  CSI 49m | default bg
+  '▝▜'
+  CSI 48;2;0;0;0m | bg #000000
+  '█'
+  CSI 7G | cursor to column 7
+  '█'
+  CSI 49m | default bg
+  '█▀'
+  CR
+  CSI 1B | cursor down 1
+  ' ▝▝   ▝▝ '
+  CSI 39m | default fg
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;3H | cursor to row;col 28;3
+17:14:53.661 <- app output (77 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 2C | cursor right 2
+  CSI 1B | cursor down 1
+  CSI 48;2;0;0;0m | bg #000000
+  CSI 38;2;215;119;87m | fg #d77757
+  '▛'
+  CSI 7G | cursor to column 7
+  '▛'
+  CSI 39m | default fg
+  CSI 49m | default bg
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;3H | cursor to row;col 28;3
+17:14:53.785 <- app output (77 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 2C | cursor right 2
+  CSI 1B | cursor down 1
+  CSI 48;2;215;119;87m | bg #d77757
+  CSI 38;2;0;0;0m | fg #000000
+  '▂'
+  CSI 7G | cursor to column 7
+  '▂'
+  CSI 39m | default fg
+  CSI 49m | default bg
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;3H | cursor to row;col 28;3
+17:14:53.849 <- app output (77 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 2C | cursor right 2
+  CSI 1B | cursor down 1
+  CSI 48;2;0;0;0m | bg #000000
+  CSI 38;2;215;119;87m | fg #d77757
+  '▛'
+  CSI 7G | cursor to column 7
+  '▛'
+  CSI 39m | default fg
+  CSI 49m | default bg
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;3H | cursor to row;col 28;3
+17:15:00.932 -> input to app (1 bytes)
+  's'
+17:15:00.932 <- app output (44 bytes)
+  ESC (B | charset ASCII
+  SI
+  CSI ?2004h | set +bracketed paste
+  CSI ?1000h | set +mouse: clicks
+  CSI ?1002h | set +mouse: drag
+  CSI ?1003h | set +mouse: all motion
+  CSI ?1006h | set +mouse: SGR coords
+17:15:00.947 <- app output (51 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 2C | cursor right 2
+  CSI 27B | cursor down 27
+  's'
+  CSI 7m | reverse
+  ' '
+  CR
+  CSI 18C | cursor right 18
+  CSI 2B | cursor down 2
+  CSI 27m | no reverse
+  CSI K | erase line to end
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;4H | cursor to row;col 28;4
+17:15:00.998 -> input to app (1 bytes)
+  'a'
+17:15:01.005 <- app output (38 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 3C | cursor right 3
+  CSI 27B | cursor down 27
+  'a'
+  CSI 7m | reverse
+  ' '
+  CSI 27m | no reverse
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;5H | cursor to row;col 28;5
+17:15:01.056 -> input to app (1 bytes)
+  'y'
+17:15:01.060 <- app output (38 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 4C | cursor right 4
+  CSI 27B | cursor down 27
+  'y'
+  CSI 7m | reverse
+  ' '
+  CSI 27m | no reverse
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;6H | cursor to row;col 28;6
+17:15:01.112 -> input to app (1 bytes)
+  ' '
+17:15:01.116 <- app output (38 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 5C | cursor right 5
+  CSI 27B | cursor down 27
+  ' '
+  CSI 7m | reverse
+  ' '
+  CSI 27m | no reverse
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;7H | cursor to row;col 28;7
+17:15:01.167 -> input to app (1 bytes)
+  'h'
+17:15:01.172 <- app output (38 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 6C | cursor right 6
+  CSI 27B | cursor down 27
+  'h'
+  CSI 7m | reverse
+  ' '
+  CSI 27m | no reverse
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;8H | cursor to row;col 28;8
+17:15:01.223 -> input to app (1 bytes)
+  'i'
+17:15:01.228 <- app output (38 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 7C | cursor right 7
+  CSI 27B | cursor down 27
+  'i'
+  CSI 7m | reverse
+  ' '
+  CSI 27m | no reverse
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;9H | cursor to row;col 28;9
+17:15:02.285 -> input to app (1 bytes)
+  Enter
+17:15:02.417 <- app output (384 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 6B | cursor down 6
+  CSI 48;2;55;55;55m | bg #373737
+  CSI 38;2;153;153;153m | fg #999999
+  '❯ '
+  CSI 38;2;255;255;255m | fg #ffffff
+  'say hi'
+  CSI 39m | default fg
+  '                                                                                            '
+  CR
+  CSI 18B | cursor down 18
+  CSI 49m | default bg
+  CSI 38;2;215;119;87m | fg #d77757
+  '*'
+  CSI 3G | cursor to column 3
+  CSI 38;2;235;159;127m | fg #eb9f7f
+  'W'
+  CSI 38;2;215;119;87m | fg #d77757
+  'orking… '
+  CR
+  CSI 3B | cursor down 3
+  CSI 38;2;153;153;153m | fg #999999
+  '❯\xa0'
+  CSI 39m | default fg
+  CSI 7m | reverse
+  ' '
+  CSI 27m | no reverse
+  CSI K | erase line to end
+  CR
+  CSI 18C | cursor right 18
+  CSI 2B | cursor down 2
+  CSI 38;2;153;153;153m | fg #999999
+  ' · esc to interrupt · ← for agents'
+  CSI 39m | default fg
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;3H | cursor to row;col 28;3
+17:15:02.516 <- app output (102 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 24B | cursor down 24
+  CSI 38;2;215;119;87m | fg #d77757
+  '✢'
+  CSI 3G | cursor to column 3
+  'W'
+  CSI 12G | cursor to column 12
+  CSI 38;2;153;153;153m | fg #999999
+  '(0s · ↓'
+  CSI 20G | cursor to column 20
+  '2 tokens)'
+  CSI 39m | default fg
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;3H | cursor to row;col 28;3
+17:15:02.555 <- app output (49 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 8B | cursor down 8
+  CSI 38;2;255;255;255m | fg #ffffff
+  '●'
+  CSI 39m | default fg
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;3H | cursor to row;col 28;3
+17:15:02.735 <- app output (48 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 24B | cursor down 24
+  CSI 38;2;215;119;87m | fg #d77757
+  '·'
+  CSI 39m | default fg
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;3H | cursor to row;col 28;3
+17:15:02.969 <- app output (66 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 19C | cursor right 19
+  CSI 24B | cursor down 24
+  CSI 38;2;153;153;153m | fg #999999
+  '4'
+  CR
+  CSI 80C | cursor right 80
+  CSI 1B | cursor down 1
+  CSI 39m | default fg
+  CSI K | erase line to end
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;3H | cursor to row;col 28;3
+17:15:02.986 <- app output (31 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 37C | cursor right 37
+  CSI 29B | cursor down 29
+  CSI K | erase line to end
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;3H | cursor to row;col 28;3
+17:15:03.069 <- app output (53 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 19C | cursor right 19
+  CSI 24B | cursor down 24
+  CSI 38;2;153;153;153m | fg #999999
+  '6'
+  CSI 39m | default fg
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;3H | cursor to row;col 28;3
+17:15:03.185 <- app output (74 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 24B | cursor down 24
+  CSI 38;2;215;119;87m | fg #d77757
+  '✢'
+  CSI 20G | cursor to column 20
+  CSI 38;2;153;153;153m | fg #999999
+  '7'
+  CSI 39m | default fg
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;3H | cursor to row;col 28;3
+17:15:03.311 <- app output (78 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 24B | cursor down 24
+  CSI 38;2;215;119;87m | fg #d77757
+  '*'
+  CSI 13G | cursor to column 13
+  CSI 38;2;153;153;153m | fg #999999
+  '1'
+  CSI 20G | cursor to column 20
+  '9'
+  CSI 39m | default fg
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;3H | cursor to row;col 28;3
+17:15:03.413 <- app output (83 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 24B | cursor down 24
+  CSI 38;2;215;119;87m | fg #d77757
+  '✶'
+  CSI 20G | cursor to column 20
+  CSI 38;2;153;153;153m | fg #999999
+  '11 tokens)'
+  CSI 39m | default fg
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;3H | cursor to row;col 28;3
+17:15:03.482 <- app output (281 bytes)
+  CSI H | cursor to row;col
+  CR
+  CSI 2C | cursor right 2
+  CSI 8B | cursor down 8
+  'Hello'
+  CSI 9G | cursor to column 9
+  'from'
+  CSI 14G | cursor to column 14
+  'the'
+  CSI 18G | cursor to column 18
+  'fake'
+  CSI 23G | cursor to column 23
+  'API.'
+  CSI 28G | cursor to column 28
+  'minirex'
+  CSI 36G | cursor to column 36
+  'is'
+  CSI 39G | cursor to column 39
+  'relaying'
+  CSI 48G | cursor to column 48
+  'every'
+  CSI 54G | cursor to column 54
+  'byte'
+  CSI 59G | cursor to column 59
+  'of'
+  CSI 62G | cursor to column 62
+  'this'
+  CSI 67G | cursor to column 67
+  'answer.'
+  CR
+  CSI 2B | cursor down 2
+  CSI 38;2;153;153;153m | fg #999999
+  '✻'
+  CSI 3G | cursor to column 3
+  'Churned for 1s · done 5:15 PM'
+  CR
+  CSI 14B | cursor down 14
+  CSI 39m | default fg
+  CSI K | erase line to end
+  CR
+  CSI 3B | cursor down 3
+  '❯\xa0'
+  CR
+  CSI 21C | cursor right 21
+  CSI 2B | cursor down 2
+  CSI 38;2;153;153;153m | fg #999999
+  '? for shortcuts'
+  CSI 39m | default fg
+  CSI K | erase line to end
+  CSI 30;1H | cursor to row;col 30;1
+  CSI 28;3H | cursor to row;col 28;3
+-- {"event": "detach", "client": "c63536"}
