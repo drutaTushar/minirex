@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "minirex"
+dynamic = ["version"]
+description = "A tiny Rex-style terminal session daemon, and copilot: Claude Code in the browser next to a live preview"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = []
+classifiers = ["Operating System :: POSIX :: Linux", "Environment :: Console", "Environment :: Web Environment"]
+
+[project.urls]
+Homepage = "https://github.com/drutaTushar/minirex"
+
+[project.scripts]
+minirex = "minirex.core:main"
+
+[tool.setuptools]
+packages = ["minirex"]
+
+[tool.setuptools.package-data]
+minirex = ["web/*.html", "viewer-kit/*.js", "*.mjs"]
+
+[tool.setuptools.dynamic]
+version = { attr = "minirex.core.VERSION" }

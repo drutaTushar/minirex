@@ -2,6 +2,6 @@
   "title": "Mermaid studio",
   "description": "Flowcharts, sequence, ER, state and C4-style diagrams. Claude writes .mmd files; the right pane re-renders them live.",
   "agent": ["claude"],
-  "preview": ["python3", "../preview_server.py"],
+  "preview": ["minirex", "preview"],
   "artifacts": {"dir": "diagrams", "ext": [".mmd"]}
 }

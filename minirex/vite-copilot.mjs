@@ -1,7 +1,9 @@
 // Vite plugin for apps that run behind minirex copilot.
 //
+//   cp "$(minirex assets)/vite-copilot.mjs" .        # copy it into your app; no dependencies
+//
 //   // vite.config.js
-//   import copilot from "../vite-copilot.mjs";
+//   import copilot from "./vite-copilot.mjs";
 //   export default { plugins: [copilot()] };
 //
 // 1. Port and base path. copilot shows a dev server at /proxy/<port>/ and strips that prefix

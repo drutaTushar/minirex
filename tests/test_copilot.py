@@ -1,4 +1,4 @@
-"""End-to-end tests for copilot.py. Run: python3 tests/test_copilot.py
+"""End-to-end tests for minirex copilot. Run: python3 tests/test_copilot.py
 
 Uses a fake agent (bash + cat) instead of Claude, an isolated minirex daemon and a
 temporary CLAUDE_CONFIG_DIR, so it never touches your real sessions or conversations."""
@@ -19,9 +19,8 @@ import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-COPILOT = os.path.join(ROOT, "copilot.py")
-MINIREX = os.path.join(ROOT, "minirex.py")
-PREVIEW = os.path.join(ROOT, "apps", "preview_server.py")
+MINIREX = os.path.join(ROOT, "minirex", "__main__.py")     # the checkout's minirex, not an installed one
+COPILOT = [sys.executable, MINIREX, "copilot"]
 
 TMP = os.path.realpath(tempfile.mkdtemp(prefix="mrx-cp-"))
 CLAUDE_DIR = os.path.join(TMP, "claude")
@@ -149,7 +148,7 @@ def make_app():
     os.makedirs(os.path.join(d, "viewer"))
     os.makedirs(os.path.join(d, "diagrams"))
     with open(os.path.join(d, "app.json"), "w") as f:
-        json.dump({"title": "Demo app", "description": "test", "preview": ["python3", PREVIEW],
+        json.dump({"title": "Demo app", "description": "test", "preview": ["minirex", "preview"],
                    "artifacts": {"dir": "diagrams", "ext": [".mmd"]}}, f)
     with open(os.path.join(d, "viewer", "index.html"), "w") as f:
         f.write("<h1>demo viewer</h1>")
@@ -184,7 +183,7 @@ def stop_daemon():
 
 def main():
     app_dir = make_app()
-    cp = subprocess.Popen([sys.executable, COPILOT, "--port", str(PORT), "--apps", APPS, "--agent", AGENT],
+    cp = subprocess.Popen([*COPILOT, "--port", str(PORT), "--apps", APPS, "--agent", AGENT],
                           env=ENV, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     token, banner = None, ""
     end = time.time() + 15

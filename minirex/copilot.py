@@ -3,8 +3,8 @@
 copilot: minirex in the browser. Claude Code on the left (xterm.js), the artifact it is
 working on on the right.
 
-    browser ── HTTP / WebSocket ──► copilot.py ── unix socket ──► minirex daemon ── PTY ──► claude
-                                       │                               │ (owns every process)
+    browser ── HTTP / WebSocket ──► copilot ── unix socket ──► minirex daemon ── PTY ──► claude
+                                       │                            │ (owns every process)
                                        └── /proxy/<port>/ ── TCP ──► preview server, dev servers…
 
 copilot is just another minirex client, like `minirex attach`, with a browser instead of a
@@ -13,14 +13,15 @@ xterm.js is the one terminal emulator in the path. Multiplexing other streams ne
 help from minirex either: copilot runs next to the daemon, so it dials the ports that
 minirex's `watch` op reports and splices bytes (HTTP, WebSocket, anything).
 
-Apps live in ./apps/<name>/ with an app.json. Opening an app attaches to its running
+Apps are directories with an app.json; `minirex app add|rm|ls` keeps the list (in
+~/.minirex/copilot.json), and --apps replaces it for one run. Opening an app attaches to its running
 Claude session or starts one; the browser only ever gets Claude, never a shell. Each
 conversation is its own minirex session started with `claude --session-id <uuid>`, so past
 conversations can be reopened from the web with `claude --resume <uuid>`.
 
-    python3 copilot.py [--port 7777] [--bind 127.0.0.1] [--apps ./apps]
+    minirex copilot [--port 7777] [--bind 127.0.0.1] [--apps DIR ...]
 
-Standard library only, plus minirex.py next to it.
+Standard library only, plus the rest of the minirex package.
 """
 
 import argparse
@@ -38,13 +39,13 @@ import urllib.parse
 import uuid
 from http import HTTPStatus
 
+from . import apps as registry
+from . import core as mrx
+
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-import minirex as mrx  # noqa: E402
 
 WEB_PAGE = os.path.join(HERE, "web", "copilot.html")
 COOKIE = "minirex_copilot"
-APP_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 CLAUDE_HOME = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
 MAX_WS_MESSAGE = 4 * 1024 * 1024
 MAX_BODY = 1024 * 1024
@@ -52,7 +53,7 @@ WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 
 class Config:
-    apps = os.path.join(HERE, "apps")
+    apps = None           # --apps paths, replacing the configured list (minirex app ...)
     agent = None          # argv overriding every app's agent (tests use a fake one)
     token = None          # None = no auth
 
@@ -80,28 +81,10 @@ def is_uuid(s):
 
 
 # ---------------------------------------------------------------------------
-# Apps: ./apps/<name>/app.json
+# Apps: see apps.py. Re-read on every request, so `minirex app add` needs no restart.
 # ---------------------------------------------------------------------------
 def load_apps():
-    apps = {}
-    try:
-        names = sorted(os.listdir(Config.apps))
-    except OSError:
-        return apps
-    for name in names:
-        path = os.path.join(Config.apps, name)
-        manifest = os.path.join(path, "app.json")
-        if not (APP_NAME.match(name) and os.path.isfile(manifest)):
-            continue
-        try:
-            with open(manifest) as f:
-                conf = json.load(f)
-        except (OSError, ValueError) as e:
-            log(f"skipping app {name}: {e}")
-            continue
-        conf.update(name=name, dir=os.path.realpath(path))
-        apps[name] = conf
-    return apps
+    return registry.load_apps(registry.sources(Config.apps))[0]
 
 
 def agent_argv(app):
@@ -109,8 +92,11 @@ def agent_argv(app):
 
 
 def preview_argv(app):
+    """`minirex ...` runs this same minirex (installed or not); `python3` runs copilot's Python."""
     argv = list(app.get("preview") or [])
-    if argv and argv[0] in ("python", "python3"):
+    if argv and argv[0] == "minirex":
+        argv[:1] = [sys.executable, mrx.MAIN_PY]
+    elif argv and argv[0] in ("python", "python3"):
         argv[0] = sys.executable
     return argv
 
@@ -598,7 +584,7 @@ def same_origin(req):
 
 UNAUTHORIZED = """<!doctype html><meta charset=utf-8><title>copilot</title>
 <body style="font:15px system-ui;max-width:560px;margin:80px auto;color:#1f2328">
-<h2>Not signed in</h2><p>Open the link that <code>copilot.py</code> printed when it started:
+<h2>Not signed in</h2><p>Open the link that <code>minirex copilot</code> printed when it started:
 it carries an access token, which this browser then keeps in a cookie.</p>
 <p>Lost it? It's also in <code>~/.minirex/copilot.token</code>: append
 <code>?token=…</code> to this address.</p>"""
@@ -859,17 +845,19 @@ async def proxy(req):
 
 
 # ---------------------------------------------------------------------------
-def main():
-    ap = argparse.ArgumentParser(prog="copilot", description="minirex copilot: Claude on the left, "
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="minirex copilot", description="minirex copilot: Claude on the left, "
                                  "the artifact it is building on the right.")
     ap.add_argument("--bind", default="127.0.0.1", help="address to listen on (default: 127.0.0.1)")
     ap.add_argument("--port", type=int, default=7777)
-    ap.add_argument("--apps", default=Config.apps, help="directory of apps (default: ./apps)")
+    ap.add_argument("--apps", action="append", metavar="DIR",
+                    help="an app directory, or a directory of apps; repeatable. Replaces the list kept by "
+                         "`minirex app` for this run")
     ap.add_argument("--agent", help="run this instead of each app's agent (default: claude); for testing")
     ap.add_argument("--no-auth", action="store_true",
                     help="no access token; only if nothing else on the network can reach the port")
-    args = ap.parse_args()
-    Config.apps = os.path.realpath(args.apps)
+    args = ap.parse_args(argv)
+    Config.apps = [os.path.realpath(p) for p in args.apps] if args.apps else None
     Config.agent = shlex.split(args.agent) if args.agent else None
     Config.token = None if args.no_auth else load_token()
 
@@ -881,8 +869,8 @@ def main():
         if version < DAEMON_MIN_VERSION:
             sys.exit(f"copilot: the running minirex daemon (pid {ping.get('pid')}) is version {ping.get('version')}; "
                      f"copilot needs {'.'.join(map(str, DAEMON_MIN_VERSION))} or newer.\n"
-                     f"  Its sessions end when it stops. Check them with `python3 minirex.py ls`, then:\n"
-                     f"  kill {ping.get('pid')}      # the next minirex/copilot command starts the new daemon")
+                     f"  Its sessions end when it stops. Check them with `minirex ls`, then:\n"
+                     f"  minirex daemon --restart --force")
         fleet = loop.create_task(FLEET.run())
         try:
             server = await asyncio.start_server(handle, args.bind, args.port, limit=64 * 1024)
@@ -890,8 +878,13 @@ def main():
             sys.exit(f"copilot: cannot listen on {args.bind}:{args.port}: {e.strerror}")
         host = "127.0.0.1" if args.bind in ("", "0.0.0.0", "::") else args.bind
         host = f"[{host}]" if ":" in host else host
-        names = ", ".join(load_apps()) or "none"
-        print(f"copilot: apps in {Config.apps}: {names}", flush=True)
+        apps, problems = registry.load_apps(registry.sources(Config.apps))
+        where = "--apps" if Config.apps else (registry.CONFIG if registry.read_config() is not None
+                                             else "the example apps (no config yet)")
+        print(f"copilot: {len(apps)} apps from {where}: {', '.join(apps) or 'none; add one with `minirex app add PATH`'}",
+              flush=True)
+        for p in problems:
+            print(f"copilot: ! {p}", flush=True)
         print(f"copilot: open http://{host}:{args.port}/" + (f"?token={Config.token}" if Config.token else ""),
               flush=True)
         async with server:
@@ -903,6 +896,3 @@ def main():
     except KeyboardInterrupt:
         pass
 
-
-if __name__ == "__main__":
-    main()

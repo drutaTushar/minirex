@@ -8,7 +8,7 @@ on and copilot shows it there. Your job is to build and polish a landing page wi
 
 - `index.html`: the page. `src/main.js`: scripts (imports `src/style.css`).
 - `src/style.css`: styles. `public/`: static files served as-is (`/favicon.svg`).
-- `vite.config.js` loads `../vite-copilot.mjs`, which makes the dev server work behind
+- `vite.config.js` loads minirex's `vite-copilot.mjs` plugin, which makes the dev server work behind
   copilot. Keep that plugin in place.
 
 ## The dev server

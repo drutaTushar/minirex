@@ -25,7 +25,7 @@ import test_copilot as tc  # noqa: E402  (its harness: temp dirs, isolated daemo
 
 ROOT, TMP, check = tc.ROOT, tc.TMP, tc.check
 REAL_APPS = os.path.join(ROOT, "apps")
-APPS = os.path.join(TMP, "apps2")
+APPS = os.path.join(TMP, "repo", "apps")      # mirrors the checkout: the Vite apps import ../../minirex/
 
 # A fake Claude: starts the MCP servers listed in .mcp.json (as Claude Code does, as its own
 # children), then obeys lines typed into its terminal: `dev` runs `npm run dev` the way Claude
@@ -87,7 +87,7 @@ def test_preview_server():
                        ("decks/.secret", "no"), ("secret.txt", "no")):
         with open(os.path.join(d, path), "w") as f:
             f.write(text)
-    p = subprocess.Popen([sys.executable, tc.PREVIEW], cwd=d, env=dict(tc.ENV, PORT="0"), stdout=subprocess.PIPE,
+    p = subprocess.Popen([sys.executable, tc.MINIREX, "preview"], cwd=d, env=dict(tc.ENV, PORT="0"), stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL, text=True)
     try:
         port = int(re.search(r"127\.0\.0\.1:(\d+)", p.stdout.readline()).group(1))
@@ -290,7 +290,8 @@ def main():
     test_preview_server()
     vite_ok = has_node_modules("landing") and has_node_modules("picker")
     os.makedirs(APPS)
-    shutil.copy(os.path.join(REAL_APPS, "vite-copilot.mjs"), APPS)
+    os.makedirs(os.path.join(TMP, "repo", "minirex"))
+    shutil.copy(os.path.join(ROOT, "minirex", "vite-copilot.mjs"), os.path.join(TMP, "repo", "minirex"))
     for name, setup in (("setupdemo", [sys.executable, "-c", "import time; time.sleep(0.5); open('marker', 'w')"]),
                         ("setupfail", [sys.executable, "-c", "import sys; print('boom'); sys.exit(3)"])):
         os.makedirs(os.path.join(APPS, name))
@@ -304,7 +305,7 @@ def main():
 
     tc.PORT = tc.free_port()
     env = dict(tc.ENV, PICKER_STATE=os.path.join(TMP, "picker.json"))
-    cp = subprocess.Popen([sys.executable, tc.COPILOT, "--port", str(tc.PORT), "--apps", APPS, "--agent", AGENT],
+    cp = subprocess.Popen([*tc.COPILOT, "--port", str(tc.PORT), "--apps", APPS, "--agent", AGENT],
                           env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     token, banner, end = None, "", time.time() + 15
     while time.time() < end and token is None:

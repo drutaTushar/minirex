@@ -2,6 +2,6 @@
   "title": "Excalidraw whiteboard",
   "description": "Hand-drawn style sketches and architecture diagrams. Claude writes .excalidraw scenes; you can edit them on the right too.",
   "agent": ["claude"],
-  "preview": ["python3", "../preview_server.py"],
+  "preview": ["minirex", "preview"],
   "artifacts": {"dir": "drawings", "ext": [".excalidraw"]}
 }

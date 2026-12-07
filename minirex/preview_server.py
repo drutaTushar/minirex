@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Live-preview server shared by the copilot example apps. Standard library only.
+"""Live-preview server for file-based copilot apps: `minirex preview`. Standard library only.
 
-Run it from an app directory (copilot does this for you, as its own minirex session):
+Run it from an app directory. Copilot does this for you, as its own minirex session, when
+app.json says "preview": ["minirex", "preview"]. By hand:
 
-    PORT=0 python3 ../preview_server.py
+    cd my-app && PORT=0 minirex preview
 
 It serves the app's ./viewer/ and a tiny JSON API over the artifact files that
 app.json names ("artifacts": {"dir": ..., "ext": [...]}):
@@ -15,7 +16,7 @@ app.json names ("artifacts": {"dir": ..., "ext": [...]}):
                               which Claude reads to find out whether its last edit rendered
     GET  files/<path>         any file under the artifacts directory, read-only: images in a
                               deck, CSV data behind a chart, animation modules
-    GET  kit/<file>           the shared viewer kit (apps/viewer-kit/)
+    GET  kit/<file>           the shared viewer kit (viewer-kit/ next to this file)
     GET  <anything else>      viewer/ first, then the artifacts directory, so a relative
                               image or data path in an artifact just works
 

@@ -6,6 +6,19 @@ plugs into minirex copilot. The reference apps are in
 <https://github.com/drutaTushar/minirex/tree/main/apps>. Before you start, read the one
 closest to the pattern you choose (section 4).
 
+**Prerequisite:** minirex 0.3 or newer is installed on this machine, once for all projects:
+
+```bash
+uv tool install git+https://github.com/drutaTushar/minirex    # or pipx install …
+minirex --version                                             # minirex 0.3.0 or newer
+```
+
+That gives one `minirex` command: `minirex copilot` (the web app), `minirex app` (which apps
+it serves), `minirex preview` (the live-preview server for file-based apps) and
+`minirex assets` (where the helper files live). Nothing from minirex is copied into this
+project, except the Vite plugin if you use Vite (section 8). If `minirex` isn't installed,
+stop and ask; don't vendor minirex into the project.
+
 ## 1. What a copilot app is
 
 ```
@@ -50,18 +63,19 @@ app's port by itself, through minirex's port discovery. You never configure port
 
 ## 3. How copilot runs an app
 
-**Discovery.** Copilot lists every directory in its apps directory that has an `app.json`.
-The directory name is the app's name and URL (`/app/<name>`). It must match
-`^[a-z0-9][a-z0-9_-]{0,40}$`. Apps are re-read on every request, so a new app shows up
-without restarting copilot. To register an app that lives in this project, link it in:
+**Registration.** An app is a directory with an `app.json`. Copilot serves the apps on its
+list, which `minirex app` keeps in `~/.minirex/copilot.json`:
 
 ```bash
-ln -s "$PWD/copilot" <minirex>/apps/<name>
-# or keep your own folder of links and start copilot with:
-#   python3 <minirex>/copilot.py --apps ~/copilot-apps
+minirex app add copilot --name <name>     # from the project root; <name> = the app's name and URL
+minirex app ls                            # what copilot serves; minirex app rm <name> removes it
 ```
 
-Copilot resolves the link, so Claude runs in the real project path.
+The name appears in copilot's URL (`/app/<name>`). It must match `^[a-z0-9][a-z0-9_-]{0,40}$`
+and must not be taken; use the project's name. The list is re-read on every request, so
+copilot picks the app up without a restart. `minirex copilot --apps <dir>` serves only the
+given app directories for one run, which is handy for testing. Claude runs in the app's real
+directory, resolving symlinks.
 
 **Opening the app** does this, in order:
 
@@ -115,26 +129,23 @@ from the app directory. Put the app in a subfolder of the project, so its instru
 permissions don't leak into normal work on the project:
 
 ```
-<project>/copilot/              ← the app directory (any name; the link name is the app name)
+<project>/copilot/              ← the app directory (any folder name; `--name` sets the app name)
   app.json                      manifest (section 6)
   CLAUDE.md                     how Claude works in this app (section 9)
   .claude/settings.json         permissions, MCP opt-in (section 10)
   .gitignore                    .preview/  node_modules/
   .preview/                     runtime state: status.json, server.json (never commit)
   # A
-  vendor/preview_server.py      copied from minirex apps/preview_server.py
-  vendor/viewer-kit/kit.js      copied from minirex apps/viewer-kit/kit.js (must sit next to it)
-  viewer/index.html             your viewer
+  viewer/index.html             your viewer (served by `minirex preview`, with the viewer kit)
   <artifacts>/                  the files Claude writes
   # B / C
   package.json  vite.config.js  server.mjs  .mcp.json  public/ or src/
+  vite-copilot.mjs              only with Vite: copied from `minirex assets` (section 8)
 ```
 
 If Claude must also edit project files outside the app directory, allow it in
-`.claude/settings.json`: `"permissions": {"additionalDirectories": [".."]}`. Copy
-(vendor) the minirex helper files rather than pointing at a minirex checkout by absolute
-path. They are small and have no dependencies. Note the minirex commit you copied them from
-in a comment.
+`.claude/settings.json`: `"permissions": {"additionalDirectories": [".."]}`. Never point at
+files inside a minirex checkout or install by absolute path: use the `minirex` command.
 
 ## 6. `app.json`
 
@@ -143,7 +154,7 @@ in a comment.
   "title": "Spec editor",
   "description": "One line shown on copilot's home page.",
   "agent": ["claude"],
-  "preview": ["python3", "vendor/preview_server.py"],
+  "preview": ["minirex", "preview"],
   "artifacts": {"dir": "specs", "ext": [".yaml", ".yml"]},
   "setup": {"unless": "node_modules", "run": ["npm", "install", "--no-audit", "--no-fund"]},
   "empty": "Nothing to show yet. Ask Claude to create a spec."
@@ -154,14 +165,14 @@ in a comment.
 |---|---|
 | `title`, `description` | Shown in copilot's app list. |
 | `agent` | Always `claude`. Extra Claude Code flags may follow, e.g. `["claude", "--model", "sonnet"]`. Copilot appends `--session-id` or `--resume`. |
-| `preview` | Optional command started once per app, in the app directory, with `PORT=0`. `python3` is replaced by copilot's own Python. Omit it when Claude or the MCP server starts the server (B, C). |
-| `artifacts` | Only read by `preview_server.py`: the directory and extensions it serves and watches. |
+| `preview` | Optional command started once per app, in the app directory, with `PORT=0`. `["minirex", "preview"]` runs the same minirex as copilot (installed or not); `python3` is replaced by copilot's own Python. Omit it when Claude or the MCP server starts the server (B, C). |
+| `artifacts` | Only read by `minirex preview`: the directory and extensions it serves and watches. |
 | `setup` | Optional `{"unless": <path>, "run": [argv]}`: runs `argv` in the app directory before Claude starts, whenever `<path>` doesn't exist. If the command fails, the browser shows its output. |
 | `empty` | Optional text for the right pane before any port is open. |
 
 ## 7. Pattern A: files and a viewer
 
-`vendor/preview_server.py` (standard-library Python) serves:
+`"preview": ["minirex", "preview"]` runs minirex's preview server in the app directory. It serves:
 
 | Route | Purpose |
 |---|---|
@@ -169,7 +180,7 @@ in a comment.
 | `GET` / `PUT api/file?name=X` | read the file / save it back (only plain names with an allowed extension) |
 | `POST api/status` | `{file, ok, error, warnings, info}`, merged into `.preview/status.json` |
 | `GET files/<path>` | any file under the artifacts directory, read-only (images, CSV, modules) |
-| `GET kit/<file>` | the viewer kit |
+| `GET kit/<file>` | the viewer kit, from the minirex install (`import … from "./kit/kit.js"`) |
 | anything else | `viewer/` first, then the artifacts directory |
 
 Your viewer is a render function. The kit (`kit.js`) does the rest: one tab per file,
@@ -231,7 +242,8 @@ contract: relative URLs and a status report.
 - Work under a path prefix. Relative URLs are enough for a hand-written page. A framework
   that emits absolute URLs needs its base path set to `/proxy/<port>/` before it starts,
   which means choosing the port first.
-  - **Vite:** copy `apps/vite-copilot.mjs` and add `plugins: [copilot()]`. It picks the port,
+  - **Vite:** copy the plugin into the app, `cp "$(minirex assets)/vite-copilot.mjs" .`, and
+    add `import copilot from "./vite-copilot.mjs"` and `plugins: [copilot()]`. It picks the port,
     sets `base`, makes HMR work through the proxy, opens `allowedHosts`, and writes compile
     errors to `.preview/status.json`. It also writes the running server's pid and port to
     `.preview/server.json`.
@@ -425,7 +437,7 @@ You are running inside **minirex copilot**. The user sees this terminal on the l
 ## Where things live
 - `<artifacts>/*.<ext>`: <one per …>. "This one" / "it" means the most recently changed file
   (`ls -t <artifacts> | head -1`) unless `.preview/status.json` says what the user has selected.
-- `viewer/`, `app.json`, `vendor/`: the app itself. Don't change them unless asked.
+- `viewer/`, `app.json`: the app itself. Don't change them unless asked.
 
 ## Workflow
 1. If the request is clear enough, just do it. Ask only when the intent is truly ambiguous.
@@ -475,7 +487,7 @@ it. That happens once.
 
 Without copilot, first:
 
-- **A:** `cd copilot && PORT=0 python3 vendor/preview_server.py`, then open the printed URL.
+- **A:** `cd copilot && PORT=0 minirex preview`, then open the printed URL.
   Write an artifact and watch it render; break it and check `.preview/status.json`.
 - **B:** `npm run dev`, then open `.preview/server.json`'s `url`.
 - **C:** in the app directory, `claude mcp list` should show `myapp: node server.mjs - ✔ Connected`.
@@ -486,10 +498,11 @@ Without copilot, first:
 
 Then in copilot:
 
-1. Link the app (section 3) and open `http://127.0.0.1:7777/app/<name>` (with the token URL
-   copilot printed, the first time).
-2. `python3 <minirex>/minirex.py ls` lists sessions with their ports. Your server's port
-   must appear under the app's agent or preview session.
+1. Register the app (`minirex app add copilot --name <name>`, section 3). If copilot isn't
+   running, start it with `minirex copilot`. Open `http://127.0.0.1:7777/app/<name>`, using
+   the token URL copilot printed the first time.
+2. `minirex ls` lists sessions with their ports. Your server's port must appear under the
+   app's agent or preview session.
 3. Ask Claude for a real task, end to end. Confirm the pane updates, and that Claude reacts
    to an error it caused and to something you did in the page.
 4. Open a second conversation in the same app and check both stay in sync (C).
@@ -511,6 +524,7 @@ Then in copilot:
 ## 13. Definition of done
 
 - [ ] `app.json` with `title`, `description`, `agent: ["claude"]`; `empty` if nothing listens at first.
+- [ ] Registered with `minirex app add`; nothing from minirex copied in except `vite-copilot.mjs` (Vite only).
 - [ ] Every server binds `127.0.0.1`, uses a free port, serves on one port, and stays a child.
 - [ ] Every page URL is relative (or uses a base path); the page works at `/proxy/<port>/` and directly.
 - [ ] Errors, warnings and the user's focus reach Claude as text (status.json and/or tools).

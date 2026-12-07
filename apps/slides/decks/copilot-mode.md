@@ -67,4 +67,4 @@ Dev servers Claude starts itself, and two-way tools
 
 # Thanks
 
-`python3 copilot.py`
+`minirex copilot`

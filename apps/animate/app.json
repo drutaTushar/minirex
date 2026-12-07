@@ -2,6 +2,6 @@
   "title": "Animation maker",
   "description": "anime.js animations built up step by step. Scrub the timeline on the right and tell Claude what to change at that moment.",
   "agent": ["claude"],
-  "preview": ["python3", "../preview_server.py"],
+  "preview": ["minirex", "preview"],
   "artifacts": {"dir": "animations", "ext": [".js"]}
 }

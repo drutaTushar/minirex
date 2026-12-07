@@ -2,6 +2,6 @@
   "title": "Chart maker",
   "description": "Vega-Lite charts over CSV data. Claude looks at the data, writes the chart spec, and the right pane renders it live.",
   "agent": ["claude"],
-  "preview": ["python3", "../preview_server.py"],
+  "preview": ["minirex", "preview"],
   "artifacts": {"dir": "charts", "ext": [".vl.json"]}
 }

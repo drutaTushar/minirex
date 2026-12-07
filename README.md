@@ -1,6 +1,6 @@
 # minirex
 
-A tiny Rex-style terminal session daemon, written to learn how Rex, tmux and herdr work under the hood. One Python file, standard library only.
+A tiny Rex-style terminal session daemon, written to learn how Rex, tmux and herdr work under the hood, and **copilot**, which puts Claude Code in a browser next to a live preview of what it's building. A small Python package, standard library only.
 
 ```
  your terminal (Ghostty, iTerm2, kitty…)        <- the ONLY terminal emulator in the path
@@ -16,31 +16,41 @@ A tiny Rex-style terminal session daemon, written to learn how Rex, tmux and her
 
 Like Rex's diagram: **1 PTY pair, 1 intermediary process, 1 terminal-emulation layer.** tmux over SSH has three PTY pairs (local, sshd's, the app's) and two emulators (your terminal and tmux's server, which re-renders a grid).
 
+## Install
+
+```sh
+uv tool install git+https://github.com/drutaTushar/minirex     # or: pipx install git+https://github.com/drutaTushar/minirex
+uv tool upgrade minirex                                         # later; then `minirex daemon --restart`
+```
+
+Python 3.10+, no dependencies. One install per machine serves every project: there is one daemon per user (`~/.minirex/`), and one copilot serves the apps of all your projects. Without installing, run it from a checkout: `python3 -m minirex …` in the checkout, or `python3 path/to/checkout/minirex …` from anywhere. To work on minirex itself, `uv tool install --editable .` makes `minirex` run your checkout.
+
 ## Usage
 
 ```sh
-python3 minirex.py new work -- claude          # create + attach (default command: $SHELL)
+minirex new work -- claude          # create + attach (default command: $SHELL)
 #   Ctrl-]  detaches; the session keeps running
-python3 minirex.py ls
-python3 minirex.py attach work                 # replay + redraw at your current size
-python3 minirex.py debug work                  # in another window: watch raw streams, annotated
-python3 minirex.py debug work --format hex     # or raw bytes / hexdump
-python3 minirex.py new build -d --record -- make   # detached, recorded to ~/.minirex/casts/*.cast
-python3 minirex.py decode ~/.minirex/casts/build-*.cast
-printf '\e[1;31mhi\e[0m' | python3 minirex.py decode
-python3 minirex.py watch                       # JSON lines: sessions starting/exiting, ports they listen on
-python3 minirex.py kill work
+minirex ls
+minirex attach work                 # replay + redraw at your current size
+minirex debug work                  # in another window: watch raw streams, annotated
+minirex debug work --format hex     # or raw bytes / hexdump
+minirex new build -d --record -- make   # detached, recorded to ~/.minirex/casts/*.cast
+minirex decode ~/.minirex/casts/build-*.cast
+printf '\e[1;31mhi\e[0m' | minirex decode
+minirex watch                       # JSON lines: sessions starting/exiting, ports they listen on
+minirex kill work
+minirex daemon                      # any command starts the daemon; this shows its version and pid
+minirex daemon --restart            # run the newly installed version; refuses while sessions run (--force ends them)
 ```
 
 Remote, Rex-style (no PTY on the remote side except the app's):
 
 ```sh
-scp minirex.py box:bin/minirex                 # anywhere on the remote PATH (Python 3.8+)
-python3 minirex.py --host me@box new agent -- claude
-python3 minirex.py --host me@box debug agent
+minirex --host me@box new agent -- claude     # minirex installed on box too
+minirex --host me@box debug agent
 ```
 
-`--host` runs `ssh -T me@box minirex bridge`. `-T` means sshd allocates no PTY; the bridge just splices the SSH channel to the remote daemon's socket. Use `--remote-cmd 'python3 ~/minirex.py'` if it isn't on the PATH.
+`--host` runs `ssh -T me@box minirex bridge`. `-T` means sshd allocates no PTY; the bridge just splices the SSH channel to the remote daemon's socket. Use `--remote-cmd 'python3 ~/minirex/minirex'` if minirex isn't installed there, only checked out.
 
 ## The protocol
 
@@ -70,24 +80,32 @@ The most recently active read-write client "drives" the size, like tmux's `lates
 - **Replay is approximate.** Rex sends a real screen snapshot because its server can emulate the terminal with libghostty. minirex replays bytes and relies on the app redrawing on SIGWINCH. Full-screen TUIs (Claude Code, vim, htop) repaint perfectly; plain shell scrollback is best-effort. To do it properly, feed the output into a headless emulator (libghostty, or `pyte` in Python) and serialize its grid on attach.
 - **Terminal queries.** Apps ask the terminal questions (`CSI c`, `CSI ?u`, `CSI >0q`, `OSC 7501;?`); the terminal answers on the input stream. With no client attached nobody answers; with two attached, both do. Rex solves this with one authoritative input path.
 - **Auth** is the unix socket's file permissions (0700 directory) locally, and SSH remotely.
-- No windows, panes or splits. One session = one PTY. (`copilot.py` puts several side by side in a browser.)
+- No windows, panes or splits. One session = one PTY. (`minirex copilot` puts two side by side in a browser.)
 
 ## Copilot mode: Claude on the left, the artifact on the right
 
 ```sh
-python3 copilot.py                  # prints http://127.0.0.1:7777/?token=…  (open it once; a cookie keeps you in)
+minirex copilot                     # prints http://127.0.0.1:7777/?token=…  (open it once; a cookie keeps you in)
 ssh -L 7777:localhost:7777 box      # remote box: run copilot there, browse from your laptop
 ```
 
 ```
- browser ── HTTP / WebSocket ──► copilot.py ── unix socket ──► minirex daemon ── PTY ──► claude
-                                    │                               │ (owns every process)
+ browser ── HTTP / WebSocket ──► minirex copilot ── unix socket ──► minirex daemon ── PTY ──► claude
+                                    │                                    │ (owns every process)
                                     └── /proxy/<port>/ ── TCP ──► preview server, dev servers…
 ```
 
-`copilot.py` is just another minirex client, like `minirex attach`, with a browser instead of a terminal. PTY bytes go to xterm.js untouched (binary WebSocket frames; JSON control in text frames), so xterm.js is still the only terminal emulator in the path. It needs no multiplexing from minirex: it runs next to the daemon, asks it which ports each session's processes listen on (the `watch` op), and splices bytes to them. HTTP, WebSocket, SSE: it doesn't care which.
+Copilot is just another minirex client, like `minirex attach`, with a browser instead of a terminal. PTY bytes go to xterm.js untouched (binary WebSocket frames; JSON control in text frames), so xterm.js is still the only terminal emulator in the path. It needs no multiplexing from minirex: it runs next to the daemon, asks it which ports each session's processes listen on (the `watch` op), and splices bytes to them. HTTP, WebSocket, SSE: it doesn't care which.
 
-**Apps** are directories under `apps/`, each with its own `CLAUDE.md`, so Claude works on that app's files only:
+**Apps** are directories with an `app.json` and their own `CLAUDE.md`, so Claude works on that app's files only. They can live in any project; copilot serves the ones on its list:
+
+```sh
+minirex app add ~/work/orders/copilot --name orders   # one app (default name: the directory's)
+minirex app add ~/work/minirex/apps                   # or a directory of apps
+minirex app ls                                        # minirex app rm orders
+```
+
+The list lives in `~/.minirex/copilot.json` and is re-read on every page load, so no restart is needed. `minirex copilot --apps DIR` (repeatable) replaces it for one run. With no list yet, a checkout of minirex serves its example apps, in `apps/`:
 
 | App | Claude writes | The right pane |
 |---|---|---|
@@ -100,11 +118,13 @@ ssh -L 7777:localhost:7777 box      # remote box: run copilot there, browse from
 | `picker` | — | a page served by the app's own **MCP server**: you pick items, Claude reads them with a tool |
 
 ```
-apps/<name>/          app.json  CLAUDE.md  .claude/settings.json  <artifacts>/  viewer/
-apps/preview_server.py        shared live preview: serves viewer/, the artifact files, status reports
-apps/viewer-kit/kit.js        what every viewer shares (tabs, polling, follow edits, status); a viewer is a render function
-apps/vite-copilot.mjs         Vite plugin: base path /proxy/<port>/, free port, compile errors to .preview/status.json
+<app>/                        app.json  CLAUDE.md  .claude/settings.json  <artifacts>/  viewer/
+minirex/preview_server.py     `minirex preview`: serves viewer/, the artifact files, status reports
+minirex/viewer-kit/kit.js     what every viewer shares (tabs, polling, follow edits, status); a viewer is a render function
+minirex/vite-copilot.mjs      Vite plugin: base path /proxy/<port>/, free port, compile errors to .preview/status.json
 ```
+
+A file-based app says `"preview": ["minirex", "preview"]`; copilot runs that with its own minirex, installed or not, and the viewer loads the kit from `kit/kit.js`. A Vite app copies the plugin: `cp "$(minirex assets)/vite-copilot.mjs" .`.
 
 `app.json` names the agent (`claude`), an optional preview command and the artifact files, plus optionally `setup` (run once before Claude starts, e.g. `npm install` unless `node_modules` exists) and `empty` (what the right pane says before anything listens). Opening an app:
 
@@ -113,7 +133,7 @@ apps/vite-copilot.mjs         Vite plugin: base path /proxy/<port>/, free port, 
 
 **Apps with their own tools.** An app can ship an MCP server in its `.mcp.json`. Claude Code starts it as a child process and talks to it over stdio; the app decides what the tools are and explains them in its `CLAUDE.md`. In `apps/picker` that one Node process also runs the page (Vite), so the browser and Claude share state: the page talks to it over Vite's WebSocket, Claude through tools like `get_picked_items`. Copilot and minirex know nothing about the tools; minirex just sees a child of `claude` listening on a port.
 
-**Your own apps.** An app can live in any project: link its directory into `apps/` (or point `--apps` at a folder of links). [docs/copilot-apps.md](docs/copilot-apps.md) is a step-by-step guide, written as instructions for a coding agent.
+**Your own apps.** Build the app inside its project and `minirex app add` it. [docs/copilot-apps.md](docs/copilot-apps.md) is a step-by-step guide, written as instructions for a coding agent.
 
 **Conversations.** Each conversation is its own minirex session, and Claude Code keeps every transcript under `~/.claude/projects/<app dir>/<uuid>.jsonl`. The home page and the conversation menu list them with Claude's titles; opening an old one runs `claude --resume <uuid>` in the app's directory. Conversation ids from URLs must be real UUIDs of that app's transcripts, so a URL can't smuggle in CLI flags.
 
@@ -121,15 +141,29 @@ apps/vite-copilot.mjs         Vite plugin: base path /proxy/<port>/, free port, 
 
 **Security.** The copilot port can type into Claude, so: it listens on 127.0.0.1 by default; a token (from `~/.minirex/copilot.token`) is required, then kept in an HttpOnly cookie; WebSockets must come from copilot's own origin; the proxy only reaches ports that copilot's sessions listen on, never the `claude` process's own sockets, and strips copilot's cookie. Proxied apps are same-origin with copilot, so only run previews you trust.
 
-**Limits.** Port discovery reads `/proc`, so Linux only. Viewers must use relative URLs (they're served under `/proxy/<port>/`); apps with absolute asset paths need a base-path setting, like `vite-copilot.mjs` does for Vite. The Vite apps need Node.js; copilot runs their `npm install` the first time you open them. Two browsers on one conversation share it like two `minirex attach` clients (latest active drives the size; both answer terminal queries). Copilot needs daemon 0.2+; it tells you if an older one is running.
+**Limits.** Port discovery reads `/proc`, so Linux only. Viewers must use relative URLs (they're served under `/proxy/<port>/`); apps with absolute asset paths need a base-path setting, like `vite-copilot.mjs` does for Vite. The Vite apps need Node.js; copilot runs their `npm install` the first time you open them. Two browsers on one conversation share it like two `minirex attach` clients (latest active drives the size; both answer terminal queries). Copilot needs daemon 0.2+; it tells you if an older one is running, and `minirex daemon --restart` replaces it.
+
+## Layout
+
+```
+minirex/core.py            the daemon, the client and the `minirex` command
+minirex/copilot.py         minirex copilot (web/copilot.html is its page)
+minirex/apps.py            the app list: minirex app add|rm|ls
+minirex/preview_server.py  minirex preview, with viewer-kit/ and vite-copilot.mjs for apps
+apps/                      example apps (not part of the installed package)
+docs/copilot-apps.md       how to build a copilot app in another project
+```
 
 ## Tests
+
+The tests run the checkout's code, with an isolated daemon and home directory.
 
 ```sh
 pip install pyte
 python3 tests/test_minirex.py      # 17 end-to-end checks, using a PTY + pyte as a fake terminal
 python3 tests/test_copilot.py      # 29 checks: auth, WebSocket relay, port discovery, proxy, conversations
 python3 tests/test_apps.py         # 22 checks: preview server, first-run setup, Vite behind the proxy, the picker's MCP round trip
+python3 tests/test_cli.py          # 29 checks: the minirex command, app list, daemon restart; installs the package with uv into temp dirs
 ```
 
 `tests/fake_anthropic.py` is a tiny stand-in for the Messages API, used to run Claude Code's TUI offline under minirex while recording its streams.

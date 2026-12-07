@@ -13,7 +13,7 @@ import sys
 import pyte
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MINIREX = os.path.join(HERE, "..", "minirex.py")
+MINIREX = os.path.join(HERE, "..", "minirex", "__main__.py")   # minirex, run from the checkout
 
 
 class FakeTerminal:

@@ -91,7 +91,7 @@ def main():
     check("recorded .cast decodes", "hello-42" in r.stdout and "-> input to app" in r.stdout, r.stdout[-800:])
 
     mr("ls", env=ENV)
-    subprocess.run(["pkill", "-f", f"{MINIREX} daemon"], env=ENV)
+    mr("daemon", "--stop", "--force", env=ENV)
     print(f"\n{sum(passed)}/{len(passed)} passed")
     shutil.rmtree(TMP, ignore_errors=True)
     sys.exit(0 if all(passed) else 1)

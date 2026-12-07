@@ -11,6 +11,7 @@ only tees raw bytes, like Rex (and unlike tmux, which emulates a terminal itself
 
 Commands
     minirex daemon [--foreground]          start the daemon (auto-started by `new`)
+    minirex daemon --stop|--restart        stop it (and start the new version); --force if sessions run
     minirex new NAME [-d] [-- CMD ...]     create a session (default: $SHELL) and attach
     minirex attach NAME                    attach; Ctrl-] detaches
     minirex ls                             list sessions
@@ -20,8 +21,15 @@ Commands
     minirex decode [FILE]                  annotate raw bytes from a file/stdin or a .cast recording
     minirex bridge                         stdin/stdout <-> daemon socket (used over ssh)
 
-Every command takes --host USER@HOST to run against a remote daemon over SSH.
-Python 3.8+ standard library only. Linux and macOS.
+    minirex copilot [--port 7777]          Claude Code in the browser, next to a live preview
+    minirex app ls|add PATH|rm NAME        the apps copilot serves
+    minirex preview                        live-preview server for a file-based app (run in its dir)
+    minirex assets                         where the helper files live (vite-copilot.mjs, viewer-kit/)
+
+The session commands take --host USER@HOST to run against a remote daemon over SSH.
+Python 3.10+ standard library only. Linux and macOS (port discovery and copilot: Linux).
+Install: `uv tool install git+https://github.com/drutaTushar/minirex`; from a checkout,
+`python3 -m minirex` works too.
 """
 
 import argparse
@@ -43,7 +51,10 @@ import threading
 import time
 import tty
 
-VERSION = "0.2.0"     # 0.2: session meta, `watch` op, listening-port discovery, env unset on `new`
+VERSION = "0.3.0"     # 0.2: session meta, `watch` op, listening-port discovery, env unset on `new`
+                      # 0.3: a package with one `minirex` command (copilot, app, preview); no protocol change
+PKG_DIR = os.path.dirname(os.path.abspath(__file__))
+MAIN_PY = os.path.join(PKG_DIR, "__main__.py")     # how minirex starts itself (daemon, previews)
 BASE_DIR = os.environ.get("MINIREX_DIR") or os.path.join(os.path.expanduser("~"), ".minirex")
 SOCK_PATH = os.path.join(BASE_DIR, "daemon.sock")
 LOG_PATH = os.path.join(BASE_DIR, "daemon.log")
@@ -1056,7 +1067,7 @@ def ensure_daemon():
         return
     os.makedirs(BASE_DIR, mode=0o700, exist_ok=True)
     logf = open(LOG_PATH, "ab")
-    subprocess.Popen([sys.executable, os.path.abspath(__file__), "daemon", "--foreground"],
+    subprocess.Popen([sys.executable, MAIN_PY, "daemon", "--foreground"],
                      stdin=subprocess.DEVNULL, stdout=logf, stderr=logf, start_new_session=True,
                      close_fds=True)
     for _ in range(100):
@@ -1064,6 +1075,63 @@ def ensure_daemon():
             return
         time.sleep(0.05)
     sys.exit("minirex: daemon did not start; see " + LOG_PATH)
+
+
+def daemon_request(req, timeout=2):
+    """One request and its response over the local socket; None if no daemon answers."""
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.settimeout(timeout)
+        s.connect(SOCK_PATH)
+        s.sendall(jpack(T_REQ, req))
+        buf = b""
+        while len(buf) < HDR.size:
+            chunk = s.recv(65536)
+            if not chunk:
+                return None
+            buf += chunk
+        t, n = HDR.unpack(buf[:HDR.size])
+        body = buf[HDR.size:]
+        while len(body) < n:
+            chunk = s.recv(n - len(body))
+            if not chunk:
+                return None
+            body += chunk
+        return json.loads(body[:n]) if t == T_RESP else None
+    except (OSError, ValueError):
+        return None
+    finally:
+        s.close()
+
+
+def version_tuple(v):
+    return tuple(int(x) for x in str(v).split("-")[0].split(".")[:3] if x.isdigit())
+
+
+def stop_daemon(force=False):
+    """Stop the local daemon. Its sessions end with it, so refuse when any run, unless forced."""
+    info = daemon_request({"op": "ping"})
+    if not info:
+        print("minirex: no daemon running")
+        return
+    pid, version = info.get("pid"), info.get("version", "?")
+    sessions = (daemon_request({"op": "ls"}) or {}).get("sessions", [])
+    if sessions and not force:
+        names = ", ".join(s.get("name", "?") for s in sessions)
+        sys.exit(f"minirex: the daemon ({version}, pid {pid}) has {len(sessions)} running session(s): {names}\n"
+                 f"  Stopping it ends them all (copilot conversations can be resumed afterwards).\n"
+                 f"  Run again with --force to go ahead.")
+    if not isinstance(pid, int):
+        sys.exit(f"minirex: the daemon ({version}) doesn't report its pid; stop it yourself")
+    os.kill(pid, signal.SIGTERM)
+    for _ in range(100):
+        if not daemon_alive():
+            break
+        time.sleep(0.05)
+    else:
+        sys.exit(f"minirex: daemon pid {pid} is still running")
+    ended = f", ending {len(sessions)} session(s)" if sessions else ""
+    print(f"stopped the minirex daemon {version} (pid {pid}){ended}")
 
 
 # ---------------------------------------------------------------------------
@@ -1320,37 +1388,76 @@ def decode_cmd(args):
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
-def main():
-    ap = argparse.ArgumentParser(prog="minirex", description="Tiny Rex-style terminal session daemon.")
+LOCAL_COMMANDS = ("copilot", "app", "preview", "assets")
+
+
+def run_local_command(cmd, argv):
+    """copilot, app, preview, assets: local tools with their own options."""
+    if cmd == "copilot":
+        from . import copilot
+        return copilot.main(argv)
+    if cmd == "app":
+        from . import apps
+        return apps.main(argv)
+    if cmd == "preview":
+        argparse.ArgumentParser(prog="minirex preview", description=(
+            "Live-preview server for a file-based copilot app. Run it in the app's directory: it serves "
+            "viewer/ and the artifact files that app.json names, on $PORT (0 = any free port). In app.json: "
+            '"preview": ["minirex", "preview"].')).parse_args(argv)
+        if not os.path.isfile("app.json"):
+            sys.exit("minirex preview: no app.json here; run it in an app directory")
+        from . import preview_server
+        return preview_server.main()
+    if cmd == "assets":
+        argparse.ArgumentParser(prog="minirex assets", description=(
+            "Print the directory holding the files apps may copy or use: vite-copilot.mjs (the Vite plugin), "
+            "viewer-kit/kit.js, preview_server.py. Example: cp \"$(minirex assets)/vite-copilot.mjs\" .")).parse_args(argv)
+        print(PKG_DIR)
+        return None
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv and argv[0] in LOCAL_COMMANDS:
+        return run_local_command(argv[0], argv[1:])
+    ap = argparse.ArgumentParser(prog="minirex", description="Tiny Rex-style terminal session daemon, and copilot.")
+    ap.add_argument("--version", action="version", version=f"minirex {VERSION}")
     ap.add_argument("--host", help="run against the daemon on USER@HOST over ssh")
     ap.add_argument("--remote-cmd", default=os.environ.get("MINIREX_REMOTE", "minirex"),
                     help="how to run minirex on the remote host (default: minirex)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("daemon")
+    p = sub.add_parser("daemon", help="start the daemon (or --stop / --restart it)")
     p.add_argument("--foreground", action="store_true")
-    sub.add_parser("bridge")
-    sub.add_parser("ls")
+    p.add_argument("--stop", action="store_true", help="stop the daemon; its sessions end")
+    p.add_argument("--restart", action="store_true", help="stop it and start this version")
+    p.add_argument("--force", action="store_true", help="stop even if sessions are running")
+    sub.add_parser("bridge", help="stdin/stdout <-> daemon socket (used over ssh)")
+    sub.add_parser("ls", help="list sessions")
     sub.add_parser("watch", help="stream session and listening-port events as JSON lines")
-    p = sub.add_parser("kill")
+    p = sub.add_parser("kill", help="SIGHUP a session's process group")
     p.add_argument("name")
-    p = sub.add_parser("attach")
+    p = sub.add_parser("attach", help="attach to a session; Ctrl-] detaches")
     p.add_argument("name")
-    p = sub.add_parser("new")
+    p = sub.add_parser("new", help="create a session (default: $SHELL) and attach")
     p.add_argument("name")
     p.add_argument("-d", "--detached", action="store_true", help="create without attaching")
     p.add_argument("--cwd")
     p.add_argument("-e", "--env", action="append", default=[], metavar="KEY=VALUE")
     p.add_argument("--record", action="store_true", help="record input and output to an asciinema .cast file")
     p.add_argument("argv", nargs="*", help="command to run, after --  (default: $SHELL)")
-    p = sub.add_parser("debug")
+    p = sub.add_parser("debug", help="watch a session's raw byte streams, annotated")
     p.add_argument("name")
     p.add_argument("--history", action="store_true", help="first dump the output history the daemon holds")
     p.add_argument("--format", choices=["pretty", "raw", "hex"], default="pretty")
     p.add_argument("--output-only", action="store_true")
     p.add_argument("--input-only", action="store_true")
     p.add_argument("--no-color", action="store_true")
-    p = sub.add_parser("decode")
+    sub.add_parser("copilot", help="Claude Code in the browser, next to a live preview (minirex copilot -h)")
+    sub.add_parser("app", help="the apps copilot serves: ls, add PATH, rm NAME")
+    sub.add_parser("preview", help="live-preview server for a file-based app; run it in the app directory")
+    sub.add_parser("assets", help="print where the helper files live (vite-copilot.mjs, viewer-kit/)")
+    p = sub.add_parser("decode", help="annotate raw bytes from a file, stdin or a .cast recording")
     p.add_argument("file", nargs="?")
     p.add_argument("--format", choices=["pretty", "raw", "hex"], default="pretty")
     p.add_argument("--no-color", action="store_true")
@@ -1363,12 +1470,22 @@ def main():
     if args.cmd == "new":
         args.argv = (args.argv or []) + child_argv
 
+    if args.cmd in LOCAL_COMMANDS:
+        sys.exit(f"minirex: `{args.cmd}` runs on this machine; put it first, without --host")
     if args.cmd == "daemon":
         if args.foreground:
             asyncio.run(run_daemon())
-        else:
-            ensure_daemon()
-            print(f"minirex daemon running ({SOCK_PATH})")
+            return
+        if args.stop or args.restart:
+            stop_daemon(force=args.force)
+            if args.stop:
+                return
+        ensure_daemon()
+        info = daemon_request({"op": "ping"}) or {}
+        print(f"minirex daemon {info.get('version', '?')} running (pid {info.get('pid', '?')}, {SOCK_PATH})")
+        if version_tuple(info.get("version", "0")) < version_tuple(VERSION):
+            print(f"  it is older than this minirex ({VERSION}); `minirex daemon --restart` upgrades it "
+                  f"(its sessions end)")
         return
     if args.cmd == "bridge":
         run_bridge()
@@ -1439,4 +1556,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit("run minirex as `minirex` (installed) or `python3 -m minirex` (from a checkout)")

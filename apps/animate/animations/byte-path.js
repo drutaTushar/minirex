@@ -1,5 +1,5 @@
 // One emulator in the path, then multiplexing: PTY bytes, control JSON and preview traffic
-// share copilot.py's one origin and are split apart again in the browser.
+// share copilot's one origin and are split apart again in the browser.
 export const meta = { width: 800, height: 450, background: "#0d1117" };
 
 export default function scene({ stage, anime, width, height }) {
@@ -7,7 +7,7 @@ export default function scene({ stage, anime, width, height }) {
 
   const boxes = [
     { name: "xterm.js", x: 75, y: 170, cls: "r1 term" },
-    { name: "copilot.py", x: 360, y: 170, cls: "r1 mux" },
+    { name: "copilot", x: 360, y: 170, cls: "r1 mux" },
     { name: "minirex", x: 545, y: 170, cls: "r1" },
     { name: "claude", x: 715, y: 170, cls: "r1 agent" },
     { name: "preview pane", x: 75, y: 320, cls: "r2 pane" },
@@ -15,7 +15,7 @@ export default function scene({ stage, anime, width, height }) {
   ];
 
   // Packet routes (box centre to box centre; the boxes hide both ends).
-  const PIPE_X = 300; // where the shared link leaves copilot.py
+  const PIPE_X = 300; // where the shared link leaves copilot
   const tracks = {
     pty: [[715, 170], [75, 170]],
     ports: [[545, 170], [175, 170], [175, 320], [75, 320]],
@@ -84,7 +84,7 @@ export default function scene({ stage, anime, width, height }) {
       <span><i class="ports"></i>ports · WS text frames (JSON)</span>
       <span><i class="preview"></i>preview · /proxy/&lt;port&gt;/</span>
     </div>
-    <div class="note n2" style="top:412px">copilot.py merges them onto one origin · the browser splits them by frame type and path</div>`;
+    <div class="note n2" style="top:412px">copilot merges them onto one origin · the browser splits them by frame type and path</div>`;
 
   const MUX = 4700, STREAMS = 5800, SPEED = 0.32, GAP = 130;
   const raw = seq.map((k, i) => i * GAP - info[k].toPipe / SPEED);
@@ -109,7 +109,7 @@ export default function scene({ stage, anime, width, height }) {
     .add(".box.term", { scale: [1, 1.15, 1], duration: 900, ease: "inOutQuad" }, "emulator")
     .add(".note.n1", { opacity: [0, 1], duration: 600 }, "emulator")
 
-    // Act two: more streams arrive, copilot.py multiplexes them.
+    // Act two: more streams arrive, copilot multiplexes them.
     .label("mux", MUX)
     .add(".title.t1", { opacity: 0, y: -12, duration: 400, ease: "inQuad" }, MUX)
     .add(".note.n1", { opacity: 0, duration: 400, ease: "inQuad" }, MUX)
