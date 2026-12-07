@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 120" font-family="Helvetica, Arial, sans-serif" font-size="18">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9aa4b2"/></marker></defs>
+  <g fill="none" stroke-width="2">
+    <rect x="10" y="30" width="150" height="60" rx="10" stroke="#4dabf7" fill="#0d2a40"/>
+    <rect x="215" y="30" width="150" height="60" rx="10" stroke="#9aa4b2" fill="#1f2328"/>
+    <rect x="420" y="30" width="150" height="60" rx="10" stroke="#9aa4b2" fill="#1f2328"/>
+    <rect x="625" y="30" width="125" height="60" rx="10" stroke="#ffa94d" fill="#3d2a12"/>
+    <path d="M160 60H213" stroke="#9aa4b2" marker-end="url(#a)"/><path d="M365 60H418" stroke="#9aa4b2" marker-end="url(#a)"/><path d="M570 60H623" stroke="#9aa4b2" marker-end="url(#a)"/>
+  </g>
+  <g fill="#e6edf3" text-anchor="middle">
+    <text x="85" y="66">xterm.js</text>
+    <text x="290" y="66">copilot.py</text>
+    <text x="495" y="66">minirex</text>
+    <text x="687" y="66">claude</text>
+    <text x="85" y="112" font-size="14" fill="#4dabf7">the only emulator</text>
+    <text x="392" y="22" font-size="14" fill="#9aa4b2">raw bytes, untouched</text>
+  </g>
+</svg>

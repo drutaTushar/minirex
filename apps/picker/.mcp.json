@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "picker": {
+      "command": "node",
+      "args": ["server.mjs"]
+    }
+  }
+}

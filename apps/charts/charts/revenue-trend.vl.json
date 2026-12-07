@@ -1,0 +1,18 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "description": "Monthly revenue by region, Jan 2025 – Jun 2026 (k$)",
+  "data": {"url": "data/sales.csv"},
+  "width": "container",
+  "height": 320,
+  "mark": {"type": "line", "point": true, "strokeWidth": 2},
+  "encoding": {
+    "x": {"field": "month", "type": "temporal", "timeUnit": "utcyearmonth", "title": null},
+    "y": {"field": "revenue", "type": "quantitative", "title": "Revenue (k$)"},
+    "color": {"field": "region", "type": "nominal", "title": "Region"},
+    "tooltip": [
+      {"field": "month", "type": "temporal", "timeUnit": "utcyearmonth", "title": "Month"},
+      {"field": "region", "type": "nominal"},
+      {"field": "revenue", "type": "quantitative", "format": ",.1f"}
+    ]
+  }
+}

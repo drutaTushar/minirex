@@ -7,6 +7,7 @@ import http.client
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import struct
@@ -243,9 +244,9 @@ def run(app_dir, token):
     conv1 = sess.get("conv", "")
     check("agent started with --session-id <new uuid>",
           ok and f"--session-id {conv1}".encode() in out and str(uuid.UUID(conv1)) == conv1, (out, msgs))
-    if b"own-port" not in out:
-        out += w.collect(lambda o, m: b"own-port" in o)[0]
     startup = bytes(out)
+    if not re.search(rb"own-port \d+\r?\n", startup):    # the whole line: output can arrive split anywhere
+        startup += w.collect(lambda o, m: re.search(rb"own-port \d+\r?\n", startup + bytes(o)) is not None)[0]
     check("inherited Claude session markers are stripped from the agent's env", b"nested=no" in startup, startup)
     w.send(2, b"ping-123\r")
     out, _, ok = w.collect(lambda o, m: o.count(b"ping-123") >= 2)
@@ -342,4 +343,7 @@ def run(app_dir, token):
 if __name__ == "__main__":
     main()
     print(f"\n{sum(passed)}/{len(passed)} passed")
-    sys.exit(0 if passed and all(passed) else 1)
+    ok = bool(passed) and all(passed)
+    if ok:                          # keep the temp dir (daemon log, app copies) only when something failed
+        shutil.rmtree(TMP, ignore_errors=True)
+    sys.exit(0 if ok else 1)

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Picker</title>
+  </head>
+  <body>
+    <header>
+      <h1 id="title">Picker</h1>
+      <span id="count" class="badge">0 picked</span>
+      <button id="clear" title="Unpick everything">Clear</button>
+      <span id="conn" class="conn" title="Connection to the picker server">●</span>
+    </header>
+    <aside id="message" hidden>
+      <button id="dismiss" title="Close">✕</button>
+      <h2 id="msg-title"></h2>
+      <div id="msg-body"></div>
+    </aside>
+    <main id="board"></main>
+    <footer>Pick a few, then ask Claude about them on the left. Claude reads them with the <code>get_picked_items</code> MCP tool.</footer>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

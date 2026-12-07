@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>minirex copilot · Claude next to your work</title>
+  </head>
+  <body>
+    <header class="nav">
+      <a class="brand" href="#"><img src="/favicon.svg" alt="" width="22" height="22" /> minirex</a>
+      <nav><a href="#features">Features</a><a href="#how">How it works</a><a class="btn small" href="#start">Get started</a></nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <p class="eyebrow">Open source · one Python file</p>
+        <h1>Claude on the left.<br /><span>Your work on the right.</span></h1>
+        <p class="lede">Run Claude Code on your own box and watch the diagram, deck or app it's building update live, from any browser.</p>
+        <div class="cta">
+          <a class="btn" id="start" href="#how">Try it in 2 minutes</a>
+          <a class="btn ghost" href="#features">See what it does</a>
+        </div>
+      </section>
+
+      <section id="features" class="features">
+        <article><h3>Live preview</h3><p>Every save re-renders on the right. No refresh, no build step.</p></article>
+        <article><h3>Any device</h3><p>Start a session on your laptop, check on it from your phone.</p></article>
+        <article><h3>Your machine</h3><p>Runs on your VPS. Your files never leave it.</p></article>
+      </section>
+
+      <section id="how" class="how">
+        <h2>How it works</h2>
+        <ol>
+          <li><b>minirex</b> keeps Claude running in a terminal session.</li>
+          <li><b>copilot</b> streams that terminal to your browser.</li>
+          <li>Servers Claude starts show up next to it automatically.</li>
+        </ol>
+        <pre><code>python3 copilot.py</code></pre>
+      </section>
+    </main>
+
+    <footer>Built with minirex · <span id="year"></span></footer>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

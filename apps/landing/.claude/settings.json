@@ -1,0 +1,6 @@
+{
+  "permissions": {
+    "defaultMode": "acceptEdits",
+    "allow": ["Bash(npm run dev:*)", "Bash(npm run build:*)", "Bash(npm install:*)", "Bash(sleep:*)", "Bash(kill -0:*)"]
+  }
+}

@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Slides</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@6/dist/reveal.css">
+<link rel="stylesheet" id="theme" href="https://cdn.jsdelivr.net/npm/reveal.js@6/dist/theme/black.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@6/dist/plugin/highlight/monokai.css">
+<script src="https://cdn.jsdelivr.net/npm/reveal.js@6/dist/reveal.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/reveal.js@6/dist/plugin/markdown.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/reveal.js@6/dist/plugin/highlight.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/reveal.js@6/dist/plugin/notes.js"></script>
+<style>
+  .kit-stage { overflow: hidden; background: #191919; }
+  .kit-stage > .reveal { position: absolute; inset: 0; }
+  body.solo .reveal { position: fixed; inset: 0; }
+</style>
+</head>
+<body>
+<script type="module">
+import { startViewer } from "./kit/kit.js";
+
+// A deck is Markdown: slides separated by a line with only `---` (blank lines around it),
+// vertical sub-slides by `--`, speaker notes after a line starting `Note:`. An optional
+// front-matter block at the very top sets deck options:  ---\ntheme: moon\n---
+const H = /^\r?\n---\r?\n$/m, V = /^\r?\n--\r?\n$/m;
+const THEMES = ["black", "white", "league", "beige", "night", "serif", "simple", "solarized", "moon", "dracula", "sky", "blood", "black-contrast", "white-contrast"];
+const TRANSITIONS = ["none", "fade", "slide", "convex", "concave", "zoom"];
+const CDN = "https://cdn.jsdelivr.net/npm/reveal.js@6/dist/";
+
+function parse(text) {
+  const opts = {}, warnings = [];
+  let body = text;
+  const fm = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+  if (fm && fm[1].split(/\r?\n/).every((l) => !l.trim() || /^[\w-]+\s*:/.test(l))) {
+    body = text.slice(fm[0].length);
+    for (const line of fm[1].split(/\r?\n/)) {
+      const m = line.match(/^([\w-]+)\s*:\s*(.*?)\s*$/);
+      if (m) opts[m[1]] = m[2].replace(/^["']|["']$/g, "");
+    }
+  }
+  if (opts.theme && !THEMES.includes(opts.theme)) { warnings.push(`unknown theme "${opts.theme}"; use one of: ${THEMES.join(", ")}`); delete opts.theme; }
+  if (opts.transition && !TRANSITIONS.includes(opts.transition)) { warnings.push(`unknown transition "${opts.transition}"; use one of: ${TRANSITIONS.join(", ")}`); delete opts.transition; }
+  return { opts, body, warnings };
+}
+
+// Which slide did this edit touch? -> [h, v], so the preview can jump to it.
+function changedSlide(prev, next) {
+  const a = parse(prev).body.split(H), b = parse(next).body.split(H);
+  for (let h = 0; h < b.length; h++) {
+    if (a[h] === b[h]) continue;
+    const va = (a[h] || "").split(V), vb = b[h].split(V);
+    for (let v = 0; v < vb.length; v++) if (va[v] !== vb[v]) return [h, v];
+    return [h, Math.max(0, vb.length - 1)];
+  }
+  return b.length < a.length ? [b.length - 1, 0] : null;
+}
+
+let deck = null;
+function destroy() {
+  if (deck) { try { deck.destroy(); } catch (e) {} deck = null; }
+}
+
+async function build(host, text, { embedded }) {
+  const { opts, body, warnings } = parse(text);
+  document.getElementById("theme").href = CDN + "theme/" + (opts.theme || "black") + ".css";
+  destroy();
+  host.innerHTML = "";
+  const root = document.createElement("div");
+  root.className = "reveal";
+  root.innerHTML = '<div class="slides"><section data-markdown data-separator="^\\r?\\n---\\r?\\n$" data-separator-vertical="^\\r?\\n--\\r?\\n$" data-separator-notes="^Note:"><textarea data-template></textarea></section></div>';
+  root.querySelector("textarea").textContent = body;
+  host.appendChild(root);
+  const errors = [];
+  const onErr = (e) => errors.push(String(e.message || e));
+  window.addEventListener("error", onErr);
+  deck = new Reveal(root, {
+    embedded, hash: false, history: false, respondToHashChanges: false,
+    slideNumber: "c/t", transition: opts.transition || "slide", viewDistance: 1000,
+    plugins: [RevealMarkdown, RevealHighlight, RevealNotes],
+  });
+  try { await deck.initialize(); } finally { window.removeEventListener("error", onErr); }
+  if (errors.length) throw new Error(errors.join("\n"));
+  return { opts, warnings };
+}
+
+// Content taller than the slide gets cut off when presenting: tell Claude which slides.
+async function overflowWarnings() {
+  const imgs = [...document.querySelectorAll(".reveal .slides img")].filter((i) => !i.complete);
+  await Promise.race([Promise.all(imgs.map((i) => new Promise((r) => { i.onload = i.onerror = r; }))), new Promise((r) => setTimeout(r, 1500))]);
+  const { height } = deck.getConfig();
+  const out = [];
+  deck.getSlides().forEach((s, i) => {
+    const over = s.scrollHeight - height;
+    if (over > 4) out.push(`slide ${i + 1}: content is about ${Math.round(over)}px taller than the slide (${height}px); trim it or split it`);
+  });
+  for (const img of document.querySelectorAll(".reveal .slides img")) {
+    if (img.complete && !img.naturalWidth) out.push(`image not found: ${img.getAttribute("src")} (paths are relative to decks/)`);
+  }
+  return out;
+}
+
+const solo = /[?&](solo|print-pdf)\b/.test(location.search);
+if (solo) {
+  // Full-window deck for presenting (?solo) or printing to PDF (?print-pdf).
+  document.body.className = "solo";
+  const file = decodeURIComponent((location.hash.match(/file=([^&]+)/) || [])[1] || "");
+  const text = await (await fetch("files/" + encodeURIComponent(file), { cache: "no-store" })).text();
+  await build(document.body, text, { embedded: false });
+} else {
+  const link = (txt, title, q) => {
+    const a = document.createElement("a");
+    a.className = "btn"; a.textContent = txt; a.title = title; a.target = "_blank";
+    a.onclick = () => { a.href = "./?" + q + "#file=" + encodeURIComponent(kit.current()); };
+    return a;
+  };
+  let lastSlide = 0, timer = null;
+  const kit = startViewer({
+    label: (n) => n.replace(/\.md$/, ""),
+    empty: "No decks yet. Ask Claude for a presentation.<br>Decks are Markdown files in <code>decks/</code>.",
+    tools: [link("present ↗", "Present full-window (S opens speaker notes)", "solo"), link("PDF ↗", "Open the print layout, then print to PDF", "print-pdf")],
+    clear: destroy,
+    async render({ text, prevText, sameFile, stage }) {
+      const was = deck && sameFile ? deck.getIndices() : { h: 0, v: 0 };
+      const { warnings } = await build(stage, text, { embedded: true });
+      const hit = sameFile && prevText != null ? changedSlide(prevText, text) : null;
+      const [h, v] = hit || [was.h, was.v || 0];
+      deck.slide(h, v);
+      deck.on("slidechanged", () => {
+        const n = deck.getSlides().indexOf(deck.getCurrentSlide()) + 1;
+        if (n === lastSlide) return;
+        lastSlide = n;
+        clearTimeout(timer);
+        timer = setTimeout(() => kit.update({ slide: n }), 400);
+      });
+      lastSlide = deck.getSlides().indexOf(deck.getCurrentSlide()) + 1;
+      return { warnings: warnings.concat(await overflowWarnings()), info: { slides: deck.getTotalSlides(), slide: lastSlide } };
+    },
+  });
+}
+</script>
+</body>
+</html>

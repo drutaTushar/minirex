@@ -1,0 +1,7 @@
+{
+  "title": "Landing page (Vite)",
+  "description": "A Vite dev server that Claude starts itself. minirex spots the port and the page appears on the right, with hot reload.",
+  "agent": ["claude"],
+  "setup": {"unless": "node_modules", "run": ["npm", "install", "--no-audit", "--no-fund"]},
+  "empty": "No dev server yet. Ask Claude to change the page (it starts `npm run dev`), or just say “start the dev server”."
+}

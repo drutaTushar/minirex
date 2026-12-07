@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Animations</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  .kit-stage { background: #e9ecef; display: grid; place-items: center; overflow: hidden; }
+  #frame { position: relative; overflow: hidden; transform-origin: center center; box-shadow: 0 2px 14px rgba(0,0,0,.18); }
+  #controls { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-top: 1px solid #d0d7de; background: #f6f8fa; font: 12px system-ui, sans-serif; color: #656d76; }
+  #controls button, #controls select { border: 1px solid #d0d7de; background: #fff; border-radius: 6px; padding: 3px 9px; cursor: pointer; font: inherit; color: #1f2328; }
+  #play { width: 34px; }
+  #track { flex: 1; position: relative; padding-top: 14px; }
+  #scrub { width: 100%; margin: 0; }
+  #labels { position: absolute; left: 8px; right: 8px; top: 0; height: 14px; }
+  #labels span { position: absolute; transform: translateX(-50%); font-size: 10px; color: #0969da; white-space: nowrap; cursor: pointer; }
+  #labels span::after { content: ""; position: absolute; left: 50%; top: 12px; width: 1px; height: 8px; background: #0969da; }
+  #time { font-variant-numeric: tabular-nums; min-width: 104px; text-align: right; }
+</style>
+</head>
+<body>
+<div id="controls">
+  <button id="play" title="Play / pause (space)">▶</button>
+  <button id="restart" title="Back to the start">⏮</button>
+  <div id="track"><div id="labels"></div><input id="scrub" type="range" min="0" max="1000" step="1" value="0"></div>
+  <span id="time">0.00s / 0.00s</span>
+  <select id="speed" title="Playback speed"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option></select>
+  <label title="Loop"><input type="checkbox" id="loop" checked> loop</label>
+</div>
+<script type="module">
+import * as anime from "https://cdn.jsdelivr.net/npm/animejs@5/dist/bundles/anime.esm.min.js";
+import { startViewer } from "./kit/kit.js";
+
+const $ = (id) => document.getElementById(id);
+const DEFAULT = { width: 800, height: 450, background: "#ffffff" };
+let tl = null, meta = DEFAULT, t = 0, playing = true, last = 0, frame = null, src = "", kit = null, runtimeError = null;
+
+// -- loading a scene module: a Blob URL, so the module text is exactly the file Claude wrote
+async function load(text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
+  try { return { mod: await import(url), url }; }
+  catch (e) { throw new Error(e.message + (await syntaxLocation(url))); }
+}
+// import() rejects without a line number; a <script type=module> reports one on window.onerror.
+function syntaxLocation(url) {
+  return new Promise((resolve) => {
+    const s = document.createElement("script");
+    const done = (where) => { window.removeEventListener("error", on); s.remove(); resolve(where); };
+    const on = (ev) => { if (ev.filename === url) { ev.preventDefault(); done(` (line ${ev.lineno}, column ${ev.colno})`); } };
+    window.addEventListener("error", on);
+    s.type = "module"; s.src = url;
+    document.head.appendChild(s);
+    setTimeout(() => done(""), 600);
+  });
+}
+// "at default (blob:…:12:7)" -> " (line 12)"
+const lineOf = (e, url) => { const m = String(e && e.stack).match(new RegExp(url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ":(\\d+):(\\d+)")); return m ? ` (line ${m[1]})` : ""; };
+
+function teardown() {
+  if (tl) { try { tl.revert(); } catch (e) {} tl = null; }
+  if (frame) frame.remove();
+  frame = null;
+}
+
+function fit() {
+  if (!frame) return;
+  const box = kit.stage.getBoundingClientRect();
+  const s = Math.min((box.width - 24) / meta.width, (box.height - 24) / meta.height, 2);
+  frame.style.transform = `scale(${Math.max(0.05, s)})`;
+}
+
+const fmt = (ms) => (ms / 1000).toFixed(2) + "s";
+function drawTime() {
+  const d = tl ? tl.duration : 0;
+  $("scrub").max = Math.max(1, Math.round(d));
+  $("scrub").value = Math.round(t);
+  $("time").textContent = `${fmt(t)} / ${fmt(d)}`;
+  $("play").textContent = playing ? "❚❚" : "▶";
+}
+
+function drawLabels() {
+  const box = $("labels");
+  box.innerHTML = "";
+  if (!tl || !tl.labels || !tl.duration) return;
+  for (const [name, at] of Object.entries(tl.labels)) {
+    const s = document.createElement("span");
+    s.textContent = name;
+    s.style.left = (100 * at / tl.duration) + "%";
+    s.title = `${name} @ ${fmt(at)}`;
+    s.onclick = () => { playing = false; seek(at); report(); };
+    box.appendChild(s);
+  }
+}
+
+function seek(ms) {
+  if (!tl) return;
+  t = Math.max(0, Math.min(ms, tl.duration));
+  try { tl.seek(t); }
+  catch (e) { fail(e); }
+  drawTime();
+}
+
+function fail(e) {
+  playing = false;
+  if (runtimeError) return;
+  runtimeError = `runtime error at ${fmt(t)}: ${e.message || e}${lineOf(e, src)}`;
+  kit.showError(`${kit.current()}: ${runtimeError}`);
+  fetch("api/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ file: kit.current(), ok: false, error: runtimeError }) }).catch(() => {});
+}
+
+// The preview owns the clock: the timeline stays paused and is seeked every frame, which makes
+// scrubbing, speed and looping exact. Callbacks in the scene still fire as time passes.
+function tick(now) {
+  const dt = last ? now - last : 0;
+  last = now;
+  if (playing && tl) {
+    let next = t + dt * Number($("speed").value);
+    if (next >= tl.duration) {
+      if ($("loop").checked) next = tl.duration ? next % tl.duration : 0;
+      else { next = tl.duration; playing = false; report(); }
+    }
+    seek(next);
+  }
+  requestAnimationFrame(tick);
+}
+
+let reportTimer = null;
+function report() {
+  clearTimeout(reportTimer);
+  reportTimer = setTimeout(() => kit.update({ position_ms: Math.round(t), playing }), 300);
+}
+
+kit = startViewer({
+  label: (n) => n.replace(/\.js$/, ""),
+  empty: "No animations yet. Ask Claude to animate something.<br>Scenes are ES modules in <code>animations/*.js</code>.",
+  footer: $("controls"),
+  tools: [(() => {
+    const b = document.createElement("button");
+    b.textContent = "HTML ↓";
+    b.title = "Download a standalone HTML file that plays this animation";
+    b.onclick = exportHtml;
+    return b;
+  })()],
+  clear: teardown,
+  async render({ text, sameFile, stage }) {
+    const keep = sameFile ? { t, playing } : { t: 0, playing: true };
+    const { mod, url } = await load(text);
+    if (typeof mod.default !== "function") throw new Error("the module must `export default function scene({ stage, anime, width, height }) { … return timeline; }`");
+    teardown();
+    runtimeError = null;
+    meta = { ...DEFAULT, ...(mod.meta || {}) };
+    src = url;
+    frame = document.createElement("div");
+    frame.id = "frame";
+    Object.assign(frame.style, { width: meta.width + "px", height: meta.height + "px", background: meta.background });
+    stage.innerHTML = "";
+    stage.appendChild(frame);
+    fit();
+    const warnings = [];
+    let result;
+    try { result = mod.default({ stage: frame, anime, width: meta.width, height: meta.height }); }
+    catch (e) { teardown(); throw new Error(`scene() threw: ${e.message}${lineOf(e, url)}`); }
+    if (!result || typeof result.seek !== "function") {
+      warnings.push("scene() should return the timeline (anime.createTimeline({ autoplay: false })) so the preview can play, scrub and loop it");
+      tl = null;
+    } else {
+      tl = result;
+      tl.pause();
+      if (!isFinite(tl.duration) || tl.duration > 3600e3) {   // loop: true reports ~1e12 ms
+        warnings.push("the timeline never ends (loop: true?). Don't loop it in the scene; the preview loops it");
+        tl = null;
+      }
+    }
+    playing = keep.playing;
+    seek(Math.min(keep.t, tl ? tl.duration : 0));
+    drawLabels();
+    const info = { duration_ms: tl ? Math.round(tl.duration) : null, labels: tl ? Object.fromEntries(Object.entries(tl.labels || {}).map(([k, v]) => [k, Math.round(v)])) : {} };
+    if (runtimeError) throw new Error(runtimeError);
+    return { warnings, info: { ...info, position_ms: Math.round(t) } };
+  },
+});
+
+function exportHtml() {
+  const name = kit.current().replace(/\.js$/, "");
+  const text = kit.text();
+  if (!text) return;
+  const W = meta.width, H = meta.height, BG = meta.background;
+  const html = `<!doctype html>
+<html><head><meta charset="utf-8"><title>${name}</title>
+<style>html,body{margin:0;height:100%;background:${BG};overflow:hidden}body{display:grid;place-items:center}#stage{position:relative;flex:none;width:${W}px;height:${H}px;overflow:hidden;background:${BG}}</style>
+</head><body><div id="stage"></div>
+<script type="module">
+import * as anime from "https://cdn.jsdelivr.net/npm/animejs@5/dist/bundles/anime.esm.min.js";
+const src = ${JSON.stringify(text).replace(/</g, "\\u003c")};
+const mod = await import(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+const stage = document.getElementById("stage");
+const fit = () => { stage.style.transform = "scale(" + Math.min(innerWidth / ${W}, innerHeight / ${H}) + ")"; };
+fit(); addEventListener("resize", fit);
+const tl = mod.default({ stage, anime, width: ${W}, height: ${H} });
+if (tl && tl.seek && isFinite(tl.duration)) {
+  tl.pause();
+  let t = 0, last = 0;
+  const tick = (now) => { t += last ? now - last : 0; last = now; if (t > tl.duration) t = tl.duration ? t % tl.duration : 0; tl.seek(t); requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}
+<\/script></body></html>
+`;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  a.download = name + ".html";
+  a.click();
+}
+
+$("play").onclick = () => { if (tl && t >= tl.duration) t = 0; playing = !playing; drawTime(); report(); };
+$("restart").onclick = () => { seek(0); report(); };
+$("scrub").oninput = () => { playing = false; seek(Number($("scrub").value)); };
+$("scrub").onchange = report;
+document.addEventListener("keydown", (e) => {
+  if (e.code === "Space" && !/INPUT|SELECT|TEXTAREA|BUTTON/.test(document.activeElement.tagName)) { e.preventDefault(); $("play").click(); }
+});
+new ResizeObserver(fit).observe(kit.stage);
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

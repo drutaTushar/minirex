@@ -1,0 +1,7 @@
+{
+  "enabledMcpjsonServers": ["picker"],
+  "permissions": {
+    "defaultMode": "acceptEdits",
+    "allow": ["mcp__picker", "Bash(sleep:*)"]
+  }
+}

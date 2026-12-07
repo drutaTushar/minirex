@@ -89,24 +89,37 @@ ssh -L 7777:localhost:7777 box      # remote box: run copilot there, browse from
 
 **Apps** are directories under `apps/`, each with its own `CLAUDE.md`, so Claude works on that app's files only:
 
+| App | Claude writes | The right pane |
+|---|---|---|
+| `mermaid` | `diagrams/*.mmd` | flowcharts, sequence, ER diagrams, mind maps… re-rendered live |
+| `excalidraw` | `drawings/*.excalidraw` | an editable whiteboard; your edits are saved back |
+| `slides` | `decks/*.md` (reveal.js Markdown) | the deck, jumping to the slide that changed; present, PDF |
+| `charts` | `charts/*.vl.json` + `charts/data/*.csv` | Vega-Lite charts; field typos and load errors reported |
+| `animate` | `animations/*.js` (anime.js scenes) | a player with a scrubber that keeps your place across edits |
+| `landing` | a Vite site | the dev server **Claude starts itself** (`npm run dev`), found by port discovery |
+| `picker` | — | a page served by the app's own **MCP server**: you pick items, Claude reads them with a tool |
+
 ```
-apps/mermaid/       app.json  CLAUDE.md  .claude/settings.json  diagrams/*.mmd        viewer/
-apps/excalidraw/    app.json  CLAUDE.md  .claude/settings.json  drawings/*.excalidraw viewer/
-apps/preview_server.py        shared live preview: serves viewer/, polls the artifact files
+apps/<name>/          app.json  CLAUDE.md  .claude/settings.json  <artifacts>/  viewer/
+apps/preview_server.py        shared live preview: serves viewer/, the artifact files, status reports
+apps/viewer-kit/kit.js        what every viewer shares (tabs, polling, follow edits, status); a viewer is a render function
+apps/vite-copilot.mjs         Vite plugin: base path /proxy/<port>/, free port, compile errors to .preview/status.json
 ```
 
-`app.json` names the agent (`claude`), the preview command and the artifact files. Opening an app:
+`app.json` names the agent (`claude`), an optional preview command and the artifact files, plus optionally `setup` (run once before Claude starts, e.g. `npm install` unless `node_modules` exists) and `empty` (what the right pane says before anything listens). Opening an app:
 
 1. attaches to the app's running Claude session, or starts one with `claude --session-id <uuid>`. The browser only ever gets Claude, never a shell, and copilot only attaches to sessions it started itself;
-2. starts the app's preview server as its own minirex session, on a port the OS picks (`PORT=0`); minirex's port discovery finds it and the right pane shows it. Servers Claude starts itself (a Vite dev server, say) show up as extra tabs.
+2. starts the app's preview server, if it has one, as its own minirex session, on a port the OS picks (`PORT=0`); minirex's port discovery finds it and the right pane shows it. Servers Claude starts itself (a Vite dev server, say) show up the same way, as extra tabs.
+
+**Apps with their own tools.** An app can ship an MCP server in its `.mcp.json`. Claude Code starts it as a child process and talks to it over stdio; the app decides what the tools are and explains them in its `CLAUDE.md`. In `apps/picker` that one Node process also runs the page (Vite), so the browser and Claude share state: the page talks to it over Vite's WebSocket, Claude through tools like `get_picked_items`. Copilot and minirex know nothing about the tools; minirex just sees a child of `claude` listening on a port.
 
 **Conversations.** Each conversation is its own minirex session, and Claude Code keeps every transcript under `~/.claude/projects/<app dir>/<uuid>.jsonl`. The home page and the conversation menu list them with Claude's titles; opening an old one runs `claude --resume <uuid>` in the app's directory. Conversation ids from URLs must be real UUIDs of that app's transcripts, so a URL can't smuggle in CLI flags.
 
-**Closing the loop.** The viewers report whether each file rendered to `.preview/status.json`; each app's `CLAUDE.md` tells Claude to check it after an edit and fix parse errors. The Excalidraw canvas is editable: your edits are saved back to the file (Claude's instructions say to re-read before editing), and if Claude changes the file while you have unsaved edits you get to choose whose version wins.
+**Closing the loop.** The viewers report whether each file rendered to `.preview/status.json`, with warnings (a slide that overflows, a chart field that isn't in the data) and context (the slide you're on, where you paused the animation, so "this slide" and "here" mean something). Each app's `CLAUDE.md` tells Claude to check it after an edit and fix what's wrong. The Vite plugin does the same for compile errors, without needing a browser. The Excalidraw canvas is editable: your edits are saved back to the file (Claude's instructions say to re-read before editing), and if Claude changes the file while you have unsaved edits you get to choose whose version wins.
 
 **Security.** The copilot port can type into Claude, so: it listens on 127.0.0.1 by default; a token (from `~/.minirex/copilot.token`) is required, then kept in an HttpOnly cookie; WebSockets must come from copilot's own origin; the proxy only reaches ports that copilot's sessions listen on, never the `claude` process's own sockets, and strips copilot's cookie. Proxied apps are same-origin with copilot, so only run previews you trust.
 
-**Limits.** Port discovery reads `/proc`, so Linux only. Viewers must use relative URLs (they're served under `/proxy/<port>/`); apps with absolute asset paths need a base-path setting. Two browsers on one conversation share it like two `minirex attach` clients (latest active drives the size; both answer terminal queries). Copilot needs daemon 0.2+; it tells you if an older one is running.
+**Limits.** Port discovery reads `/proc`, so Linux only. Viewers must use relative URLs (they're served under `/proxy/<port>/`); apps with absolute asset paths need a base-path setting, like `vite-copilot.mjs` does for Vite. The Vite apps need Node.js; copilot runs their `npm install` the first time you open them. Two browsers on one conversation share it like two `minirex attach` clients (latest active drives the size; both answer terminal queries). Copilot needs daemon 0.2+; it tells you if an older one is running.
 
 ## Tests
 
@@ -114,6 +127,7 @@ apps/preview_server.py        shared live preview: serves viewer/, polls the art
 pip install pyte
 python3 tests/test_minirex.py      # 17 end-to-end checks, using a PTY + pyte as a fake terminal
 python3 tests/test_copilot.py      # 29 checks: auth, WebSocket relay, port discovery, proxy, conversations
+python3 tests/test_apps.py         # 22 checks: preview server, first-run setup, Vite behind the proxy, the picker's MCP round trip
 ```
 
 `tests/fake_anthropic.py` is a tiny stand-in for the Messages API, used to run Claude Code's TUI offline under minirex while recording its streams.

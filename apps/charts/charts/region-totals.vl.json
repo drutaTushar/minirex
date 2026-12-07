@@ -1,0 +1,15 @@
+{
+  "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+  "description": "Total revenue per region over the whole period (k$)",
+  "data": {"url": "data/sales.csv"},
+  "width": "container",
+  "height": 260,
+  "transform": [{"aggregate": [{"op": "sum", "field": "revenue", "as": "total"}], "groupby": ["region"]}],
+  "mark": {"type": "bar", "cornerRadiusEnd": 4},
+  "encoding": {
+    "y": {"field": "region", "type": "nominal", "sort": "-x", "title": null},
+    "x": {"field": "total", "type": "quantitative", "title": "Revenue (k$)"},
+    "color": {"field": "region", "type": "nominal", "legend": null},
+    "tooltip": [{"field": "region"}, {"field": "total", "type": "quantitative", "format": ",.0f"}]
+  }
+}

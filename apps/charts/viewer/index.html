@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Charts</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://cdn.jsdelivr.net/npm/vega@6/build/vega.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/vega-lite@6/build/vega-lite.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/vega-embed@7/build/vega-embed.min.js"></script>
+<style>
+  .kit-stage { background: #f6f8fa; }
+  .card { background: #fff; margin: 16px; padding: 16px 16px 8px; border: 1px solid #d0d7de; border-radius: 10px; }
+  .chart { width: 100%; }
+  .chart.vega-embed { display: block; }
+  .meta { color: #656d76; font-size: 12px; margin: 0 16px 16px; }
+  .meta code { background: #eaeef2; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<script type="module">
+import { startViewer, escapeHtml } from "./kit/kit.js";
+
+// Collects what Vega and Vega-Lite would otherwise only print to the console.
+function collector() {
+  const warns = [], errors = [];
+  let lvl = vega.Warn;
+  const fmt = (args) => args.map((a) => (a && a.message) || String(a)).join(" ");
+  return {
+    warns, errors,
+    logger: {
+      level(l) { if (l === undefined) return lvl; lvl = l; return this; },
+      error(...a) { errors.push(fmt(a)); return this; },
+      warn(...a) { warns.push(fmt(a)); return this; },
+      info() { return this; },
+      debug() { return this; },
+    },
+  };
+}
+
+// Fields the encodings use but the data doesn't have: Vega-Lite can't see that at compile
+// time and just draws an empty chart, so check it here. Only for one top-level data source.
+const SAFE_TRANSFORMS = ["filter", "calculate", "aggregate", "bin", "timeUnit", "fold", "window", "joinaggregate", "sample", "stack", "impute"];
+function fieldsUsed(spec, used = new Set(), derived = new Set(), state = { ok: true }) {
+  if (Array.isArray(spec)) { spec.forEach((s) => fieldsUsed(s, used, derived, state)); return { used, derived, ok: state.ok }; }
+  if (!spec || typeof spec !== "object") return { used, derived, ok: state.ok };
+  if (spec.data && spec !== ROOT.spec) state.ok = false;                 // layered data: skip the check
+  for (const t of spec.transform || []) {
+    const kind = SAFE_TRANSFORMS.find((k) => k in t);
+    if (!kind) { state.ok = false; continue; }
+    for (const a of [].concat(t.as || [])) derived.add(a);
+    for (const sub of [].concat(t.aggregate || [], t.window || [], t.joinaggregate || [])) if (sub && sub.as) derived.add(sub.as);
+    if (kind === "fold" && !t.as) { derived.add("key"); derived.add("value"); }
+  }
+  for (const ch of Object.values(spec.encoding || {})) {
+    for (const d of [].concat(ch)) if (d && typeof d.field === "string" && !d.field.includes(".")) used.add(d.field);
+  }
+  for (const [k, v] of Object.entries(spec)) if (k !== "encoding" && k !== "data" && typeof v === "object") fieldsUsed(v, used, derived, state);
+  return { used, derived, ok: state.ok };
+}
+const ROOT = { spec: null };
+
+async function missingFields(spec) {
+  ROOT.spec = spec;
+  const { used, derived, ok } = fieldsUsed(spec);
+  if (!ok || !spec.data || !used.size) return [];
+  let rows;
+  if (Array.isArray(spec.data.values)) rows = spec.data.values;
+  else if (typeof spec.data.url === "string" && !/^[a-z]+:/i.test(spec.data.url)) {
+    const type = (spec.data.format && spec.data.format.type) || (spec.data.url.match(/\.(csv|tsv|json)$/i) || [])[1];
+    if (!type || (spec.data.format && spec.data.format.property)) return [];
+    const text = await vega.loader().load(spec.data.url);
+    rows = vega.read(text, { type: type.toLowerCase() });
+  } else return [];
+  if (!rows.length) return [`${spec.data.url || "inline data"} has no rows`];
+  const cols = Object.keys(rows[0]);
+  const missing = [...used].filter((f) => !cols.includes(f) && !derived.has(f));
+  return missing.length ? [`field${missing.length > 1 ? "s" : ""} ${missing.map((m) => `"${m}"`).join(", ")} not in ${spec.data.url || "the data"} (columns: ${cols.join(", ")}); field names are case-sensitive`] : [];
+}
+
+const MARKS = ["arc", "area", "bar", "boxplot", "circle", "errorband", "errorbar", "geoshape", "image", "line", "point", "rect", "rule", "square", "text", "tick", "trail"];
+function badMarks(spec, out = []) {
+  if (Array.isArray(spec)) spec.forEach((s) => badMarks(s, out));
+  else if (spec && typeof spec === "object") {
+    const m = typeof spec.mark === "string" ? spec.mark : spec.mark && spec.mark.type;
+    if (spec.mark !== undefined && !MARKS.includes(m)) out.push(`unknown mark type "${m}"; use one of: ${MARKS.join(", ")}`);
+    for (const [k, v] of Object.entries(spec)) if (k !== "mark" && k !== "data" && typeof v === "object") badMarks(v, out);
+  }
+  return out;
+}
+
+let view = null;
+startViewer({
+  label: (n) => n.replace(/\.vl\.json$/, ""),
+  empty: "No charts yet. Ask Claude to chart some data.<br>Specs are <code>charts/*.vl.json</code>, data goes in <code>charts/data/</code>.",
+  clear() { if (view) { view.finalize(); view = null; } },
+  async render({ file, text, stage }) {
+    let spec;
+    try { spec = JSON.parse(text); } catch (e) { throw new Error("invalid JSON: " + e.message); }
+    const marks = badMarks(spec);
+    if (marks.length) throw new Error(marks.join("\n"));
+    const log = collector();
+    const host = document.createElement("div");
+    host.className = "chart";
+    const card = document.createElement("div");
+    card.className = "card";
+    card.appendChild(host);
+    const res = await vegaEmbed(host, spec, {
+      mode: "vega-lite", logger: log.logger, renderer: "svg",
+      actions: { export: true, source: false, compiled: false, editor: false },
+    }).catch((e) => { throw new Error(e.message || String(e)); });
+    const failed = log.errors.concat(log.warns.filter((w) => /^Loading failed/.test(w)).map((w) => w.replace(/^Loading failed (\S+).*$/, "could not load $1 (data paths are relative to charts/)")));
+    if (failed.length) { res.finalize(); throw new Error([...new Set(failed)].join("\n")); }
+    if (view) view.finalize();
+    view = res.view;
+    stage.innerHTML = "";
+    stage.appendChild(card);
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    meta.innerHTML = spec.description ? escapeHtml(spec.description) : `<code>${escapeHtml(file)}</code>`;
+    stage.appendChild(meta);
+    const specific = await missingFields(spec).catch(() => []);
+    // "Infinite extent" is Vega's symptom of a missing field; the specific message says why.
+    const warnings = [...new Set(log.warns.filter((w) => !(specific.length && /^Infinite extent/.test(w))))].concat(specific);
+    return { warnings };
+  },
+});
+</script>
+</body>
+</html>

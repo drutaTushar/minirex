@@ -1,0 +1,45 @@
+---
+config:
+  theme: neutral
+---
+erDiagram
+  APP ||--o{ CONVERSATION : "has"
+  APP ||--o| PREVIEW : "runs"
+  CONVERSATION ||--|| SESSION : "runs in"
+  SESSION ||--o{ PROCESS : "owns"
+  PROCESS ||--o{ PORT : "listens on"
+  APP ||--o{ ARTIFACT : "renders"
+
+  APP {
+    string name PK "apps/{name}"
+    string title
+    string agent "claude"
+    string preview "optional command"
+  }
+  CONVERSATION {
+    uuid id PK "claude --session-id"
+    string title "from the transcript"
+    datetime updated
+  }
+  SESSION {
+    string name PK "cp-{app}-{conv}"
+    int pid
+    json meta "app, role, conv"
+  }
+  PREVIEW {
+    string session FK
+    int port "PORT=0, discovered"
+  }
+  PROCESS {
+    int pid PK
+    int ppid
+    string cmd
+  }
+  PORT {
+    int port PK
+    string host "127.0.0.1"
+  }
+  ARTIFACT {
+    string file PK "diagrams/x.mmd"
+    bool ok "status.json"
+  }

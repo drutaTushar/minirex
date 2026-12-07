@@ -1,0 +1,7 @@
+{
+  "title": "Picker (MCP demo)",
+  "description": "Pick items in the page, ask Claude about them. Claude reads your picks and changes the board through the app's own MCP tools.",
+  "agent": ["claude"],
+  "setup": {"unless": "node_modules", "run": ["npm", "install", "--no-audit", "--no-fund"]},
+  "empty": "Starting the picker… (Claude launches it as an MCP server; it appears here in a few seconds)"
+}

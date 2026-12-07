@@ -1,0 +1,27 @@
+{
+  "title": "What's in the kitchen?",
+  "items": [
+    {"id": "tomatoes", "label": "Tomatoes", "emoji": "🍅", "group": "Produce"},
+    {"id": "spinach", "label": "Spinach", "emoji": "🥬", "group": "Produce"},
+    {"id": "garlic", "label": "Garlic", "emoji": "🧄", "group": "Produce"},
+    {"id": "onion", "label": "Onion", "emoji": "🧅", "group": "Produce"},
+    {"id": "lemon", "label": "Lemon", "emoji": "🍋", "group": "Produce"},
+    {"id": "mushrooms", "label": "Mushrooms", "emoji": "🍄", "group": "Produce"},
+    {"id": "chicken", "label": "Chicken thighs", "emoji": "🍗", "group": "Protein"},
+    {"id": "eggs", "label": "Eggs", "emoji": "🥚", "group": "Protein"},
+    {"id": "chickpeas", "label": "Chickpeas", "emoji": "🫘", "group": "Protein"},
+    {"id": "salmon", "label": "Salmon", "emoji": "🐟", "group": "Protein"},
+    {"id": "pasta", "label": "Pasta", "emoji": "🍝", "group": "Pantry"},
+    {"id": "rice", "label": "Rice", "emoji": "🍚", "group": "Pantry"},
+    {"id": "olive-oil", "label": "Olive oil", "emoji": "🫒", "group": "Pantry"},
+    {"id": "chili", "label": "Chili flakes", "emoji": "🌶️", "group": "Pantry"},
+    {"id": "parmesan", "label": "Parmesan", "emoji": "🧀", "group": "Dairy"},
+    {"id": "yogurt", "label": "Greek yogurt", "emoji": "🥛", "group": "Dairy"},
+    {"id": "butter", "label": "Butter", "emoji": "🧈", "group": "Dairy"}
+  ],
+  "picked": [],
+  "message": {
+    "title": "How this works",
+    "body": "Pick a few ingredients, then ask Claude on the left: **what can I cook with these?**\n\nClaude reads your picks with the `get_picked_items` tool, and can change this board too: try *show me ingredients for a Thai curry instead*."
+  }
+}

@@ -11,8 +11,13 @@ app.json names ("artifacts": {"dir": ..., "ext": [...]}):
     GET  api/state            {"files": [{"name", "mtime", "size"}], ...}   viewers poll this
     GET  api/file?name=X      raw file content
     PUT  api/file?name=X      replace the file (the Excalidraw viewer saves your edits)
-    POST api/status           {"file", "ok", "error"} -> .preview/status.json, which Claude reads
-                              to find out whether its last edit rendered
+    POST api/status           {"file", "ok", "error", "warnings", "info"} -> .preview/status.json,
+                              which Claude reads to find out whether its last edit rendered
+    GET  files/<path>         any file under the artifacts directory, read-only: images in a
+                              deck, CSV data behind a chart, animation modules
+    GET  kit/<file>           the shared viewer kit (apps/viewer-kit/)
+    GET  <anything else>      viewer/ first, then the artifacts directory, so a relative
+                              image or data path in an artifact just works
 
 PORT=0 lets the OS pick a free port; copilot finds it through minirex's port
 discovery, so several apps never fight over a port. Viewers must use relative
@@ -32,6 +37,7 @@ ART = CONF.get("artifacts", {})
 ART_DIR = os.path.join(APP_DIR, ART.get("dir", "."))
 EXTS = tuple(ART.get("ext", [])) or ("",)
 VIEWER = os.path.join(APP_DIR, "viewer")
+KIT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "viewer-kit")
 STATUS = os.path.join(APP_DIR, ".preview", "status.json")
 MAX_BODY = 20 * 1024 * 1024
 
@@ -41,6 +47,17 @@ def artifact_path(name):
     if not name or name != os.path.basename(name) or name.startswith(".") or not name.endswith(EXTS):
         return None
     return os.path.join(ART_DIR, name)
+
+
+def contained_file(root, rel):
+    """A file under root, by relative URL path; no dot-files, nothing outside root."""
+    rel = urllib.parse.unquote(rel)
+    parts = [p for p in rel.split("/") if p]
+    if not parts or any(p.startswith(".") or "\\" in p for p in parts):
+        return None
+    root = os.path.realpath(root)
+    path = os.path.realpath(os.path.join(root, *parts))
+    return path if path.startswith(root + os.sep) and os.path.isfile(path) else None
 
 
 def state():
@@ -107,7 +124,26 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return None
+        for prefix, root in (("/files/", ART_DIR), ("/kit/", KIT)):
+            if route.startswith(prefix):
+                path = contained_file(root, route[len(prefix):])
+                if not path:
+                    return self._json({"error": "no such file"}, 404)
+                return self._send_file(path)
+        if not os.path.exists(self.translate_path(self.path)):
+            path = contained_file(ART_DIR, route)
+            if path:
+                return self._send_file(path)
         return super().do_GET()
+
+    def _send_file(self, path):
+        with open(path, "rb") as f:
+            body = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", self.guess_type(path))
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_PUT(self):
         if urllib.parse.urlsplit(self.path).path != "/api/file":
@@ -132,8 +168,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 status = json.load(f)
         except (OSError, ValueError):
             status = {}
-        status[name] = {"ok": bool(report.get("ok")), "error": report.get("error"),
-                        "checked": time.strftime("%Y-%m-%dT%H:%M:%S")}
+        entry = {"ok": bool(report.get("ok")), "error": report.get("error"),
+                 "checked": time.strftime("%Y-%m-%dT%H:%M:%S")}
+        if report.get("warnings"):
+            entry["warnings"] = [str(w)[:500] for w in report["warnings"][:20]]
+        if isinstance(report.get("info"), dict):
+            entry.update({k: v for k, v in report["info"].items() if k not in entry})
+        status[name] = entry
         os.makedirs(os.path.dirname(STATUS), exist_ok=True)
         write_atomic(STATUS, (json.dumps(status, indent=2) + "\n").encode())
         return self._json({"ok": True})

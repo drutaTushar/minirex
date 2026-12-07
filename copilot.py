@@ -374,6 +374,38 @@ async def ensure_agent(app, conv, rows, cols):
     return name, conv
 
 
+_setup_locks = {}
+
+
+async def ensure_setup(app, notify):
+    """First-run setup from app.json, e.g. {"unless": "node_modules", "run": ["npm", "install"]}:
+    run once, in the app directory, before Claude or the preview start (an MCP server that
+    Claude launches may need the dependencies)."""
+    setup = app.get("setup") or {}
+    argv, marker = list(setup.get("run") or []), setup.get("unless")
+    if not argv or not marker:
+        return
+    lock = _setup_locks.setdefault(app["name"], asyncio.Lock())
+    async with lock:
+        if os.path.exists(os.path.join(app["dir"], marker)):
+            return
+        notify(f"First run: {' '.join(argv)} (this can take a minute)…")
+        log(f"{app['name']}: setup: {' '.join(argv)}")
+        try:
+            proc = await asyncio.create_subprocess_exec(*argv, cwd=app["dir"], stdin=asyncio.subprocess.DEVNULL,
+                                                        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+            out, _ = await asyncio.wait_for(proc.communicate(), 600)
+        except FileNotFoundError:
+            raise CopilotError(f"setup needs `{argv[0]}`, which isn't installed") from None
+        except asyncio.TimeoutError:
+            proc.kill()
+            raise CopilotError(f"setup timed out: {' '.join(argv)}") from None
+        if proc.returncode != 0 or not os.path.exists(os.path.join(app["dir"], marker)):
+            tail = out.decode(errors="replace").strip().splitlines()[-8:]
+            raise CopilotError(f"setup failed: {' '.join(argv)}\n" + "\n".join(tail))
+        notify("Setup done.")
+
+
 async def ensure_preview(app):
     argv = preview_argv(app)
     if not argv or any(s["meta"].get("role") == "preview" for s in await app_sessions(app["name"])):
@@ -397,7 +429,7 @@ async def app_summary(app, live_sessions, limit=None):
                       "clients": s.get("clients", 0)})
     convs.sort(key=lambda c: (not c["live"], -c["updated"]))
     return {"name": app["name"], "title": app.get("title") or app["name"],
-            "description": app.get("description", ""), "preview": bool(app.get("preview")),
+            "description": app.get("description", ""), "preview": bool(app.get("preview")), "empty": app.get("empty"),
             "conversations": convs[:limit] if limit else convs, "total": len(convs)}
 
 
@@ -658,6 +690,7 @@ async def ws_term(req):
             return None
         hello = json.loads(msg[1])
         rows, cols = clamp(hello.get("rows"), 5, 500, 24), clamp(hello.get("cols"), 10, 1000, 80)
+        await ensure_setup(app, lambda text: ws.send_json({"type": "status", "text": text}))
         name, conv = await ensure_agent(app, req.query.get("conv", ""), rows, cols)
         await ensure_preview(app)
         dr, dw = await open_daemon()

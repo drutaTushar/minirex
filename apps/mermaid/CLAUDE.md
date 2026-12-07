@@ -45,3 +45,35 @@ live preview of the diagrams on the right. Your job is to create and edit Mermai
 - Keep a diagram readable: up to about 30 nodes. Beyond that, use `subgraph`s or split it
   into several files.
 - Style with `classDef` and `class`, not with per-node `style` lines everywhere.
+- Angle brackets in labels are stripped as HTML (`apps/<name>` shows as `apps/`). Write
+  `#lt;` / `#gt;`, or use braces: `apps/{name}`.
+
+## ER diagrams and mind maps
+
+ER diagram (schemas, data models). Relationships are `A <left>--<right> B : "label"` with
+`||` exactly one, `o|` zero or one, `}o` zero or more, `}|` one or more (mirrored on the
+right-hand side: `|o`, `o{`, `|{`); attributes are
+`type name [PK|FK|UK] ["comment"]`:
+
+```
+erDiagram
+  CUSTOMER ||--o{ ORDER : "places"
+  ORDER ||--|{ LINE_ITEM : "contains"
+  CUSTOMER {
+    uuid id PK
+    string email UK "login"
+  }
+```
+
+Mind map (brainstorms, outlines). The structure is the indentation; the first node is the
+root, and `((text))` makes it a circle:
+
+```
+mindmap
+  root((Launch plan))
+    Marketing
+      Blog post
+      Newsletter
+    Engineering
+      Load test
+```

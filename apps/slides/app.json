@@ -1,0 +1,7 @@
+{
+  "title": "Slide maker",
+  "description": "Reveal.js decks written in Markdown. Claude builds them slide by slide; the right pane jumps to whatever changed.",
+  "agent": ["claude"],
+  "preview": ["python3", "../preview_server.py"],
+  "artifacts": {"dir": "decks", "ext": [".md"]}
+}

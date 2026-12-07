@@ -76,6 +76,7 @@
   #overlay { position: absolute; inset: 0; background: #0d1117e6; display: flex; align-items: center; justify-content: center; z-index: 10; }
   #overlay .box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px 24px; max-width: 440px; display: flex; flex-direction: column; gap: 12px; }
   #overlay .box .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  #overlay-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow: auto; }
 </style>
 </head>
 <body>
@@ -205,6 +206,9 @@ function studio(appName) {
         hideOverlay();
         term.focus();
         loadInfo();
+      } else if (m.type === "status") {      // e.g. first-run setup (npm install) before Claude starts
+        setConn(m.text, "warn");
+        term.write(`\x1b[2m${m.text}\x1b[0m\r\n`);
       } else if (m.type === "ports") {
         ports = m.ports; drawPorts();
       } else if (m.type === "exit") {
@@ -257,9 +261,9 @@ function studio(appName) {
     const cur = info.conversations.find((c) => c.id === conv);
     $("conv-btn").textContent = cur ? convTitle(cur) : "New conversation";
     $("conv-btn").title = $("conv-btn").textContent;
-    if (!ports.length) $("preview-empty").textContent = info.preview
+    if (!ports.length) $("preview-empty").textContent = info.empty || (info.preview
       ? "Starting the preview…"
-      : "Nothing to show yet. When Claude starts a server, it appears here.";
+      : "Nothing to show yet. When Claude starts a server, it appears here.");
   }
 
   function drawMenu() {
