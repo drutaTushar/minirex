@@ -8,7 +8,7 @@
 <!-- minirex code: a read-only code browser (served by `minirex code`, see codeview.py).
      Every URL is relative: copilot serves this page under /proxy/<port>/. -->
 <style>
-  :root { --bg: #0d1117; --panel: #161b22; --line: #30363d; --ink: #e6edf3; --muted: #8b949e; --accent: #58a6ff;
+  :root { color-scheme: dark; --bg: #0d1117; --panel: #161b22; --line: #30363d; --ink: #e6edf3; --muted: #8b949e; --accent: #58a6ff;
           --hover: #1c2128; --cur: #1f6feb33; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
@@ -102,6 +102,7 @@
       <button id="toggle-side" class="icon" title="Show or hide the file list">☰</button>
       <span id="crumb" class="muted"></span><span id="badge"></span>
       <span class="spacer"></span>
+      <button id="btn-wrap" class="tbtn" disabled title="Wrap long lines (Alt+Z). On for text and Markdown, off for code">Wrap</button>
       <button id="btn-diff" class="tbtn" disabled title="Compare with the last commit (HEAD)">Diff</button>
       <button id="btn-copy" class="tbtn" disabled title="Copy path:lines of the selection, to paste into Claude's prompt (Ctrl+Alt+C)">Copy path:lines</button>
       <button id="btn-follow" class="tbtn" title="Open each file as it changes on disk (when Claude edits it), showing the diff">Follow edits</button>
@@ -140,6 +141,7 @@ const S = {
   open: null,                         // {path, data}: the file on screen
   mode: "file",                       // "file" | "diff"
   expanded: new Set(), views: new Map(),
+  wrap: new Map(),                    // path -> true/false: Wrap pressed for that file
   follow: load("follow") === "1", polled: false,
   search: { case: false, re: false },
 };
@@ -152,9 +154,24 @@ const monacoReady = new Promise((resolve, reject) => {
 }).then((m) => {
   monaco = m;
   quietLanguages(m);
-  m.editor.defineTheme("mrx", { base: "vs-dark", inherit: true, rules: [],
-    colors: { "editor.background": "#0d1117", "editorGutter.background": "#0d1117", "minimap.background": "#0d1117",
-              "editorStickyScroll.background": "#0d1117" } });
+  // copilot's colours (GitHub dark), so the code reads like the terminal next to it
+  m.editor.defineTheme("mrx", { base: "vs-dark", inherit: true, rules: [], colors: {
+    "editor.background": "#0d1117", "editor.foreground": "#e6edf3", "editorGutter.background": "#0d1117",
+    "minimap.background": "#0d1117", "editorStickyScroll.background": "#0d1117", "editorStickyScrollHover.background": "#161b22",
+    "editor.lineHighlightBackground": "#161b22", "editor.lineHighlightBorder": "#00000000",
+    "editor.selectionBackground": "#264f78", "editor.inactiveSelectionBackground": "#264f7880",
+    "editorLineNumber.foreground": "#6e7681", "editorLineNumber.activeForeground": "#e6edf3",
+    "editorIndentGuide.background1": "#21262d", "editorIndentGuide.activeBackground1": "#30363d",
+    "editorWidget.background": "#161b22", "editorWidget.border": "#30363d", "widget.shadow": "#00000088",
+    "editorHoverWidget.background": "#161b22", "editorHoverWidget.border": "#30363d",
+    "input.background": "#0d1117", "input.border": "#30363d", "focusBorder": "#58a6ff",
+    "menu.background": "#161b22", "menu.foreground": "#e6edf3", "menu.border": "#30363d",
+    "menu.selectionBackground": "#1f6feb", "menu.separatorBackground": "#30363d",
+    "scrollbarSlider.background": "#6e768133", "scrollbarSlider.hoverBackground": "#6e768155",
+    "scrollbarSlider.activeBackground": "#6e768177",
+    "diffEditor.insertedTextBackground": "#2ea04333", "diffEditor.removedTextBackground": "#f8514933",
+    "diffEditor.insertedLineBackground": "#2ea04318", "diffEditor.removedLineBackground": "#f8514918",
+  } });
   editor = m.editor.create($("editor"), { ...editorOptions(), model: null });
   addCopyAction(editor);
   if (!S.open) message("Pick a file on the left.");
@@ -163,6 +180,7 @@ const monacoReady = new Promise((resolve, reject) => {
 
 function editorOptions() {
   return { readOnly: true, domReadOnly: true, automaticLayout: true, theme: "mrx", fontSize: 13,
+           fontFamily: 'ui-monospace, "JetBrains Mono", "Cascadia Code", "SF Mono", Menlo, Consolas, monospace',   // the terminal's
            scrollBeyondLastLine: false, minimap: { enabled: true, renderCharacters: false },
            stickyScroll: { enabled: true }, renderWhitespace: "selection", mouseWheelZoom: true,
            unicodeHighlight: { ambiguousCharacters: false } };
@@ -254,6 +272,7 @@ function showText({ line, end, keep } = {}) {
   if (editor.getModel() !== m) editor.setModel(m);
   $("msg").hidden = $("diff").hidden = true;
   $("editor").hidden = false;
+  applyWrap();
   if (line) highlight(editor, line, end || line);
   else if (!keep) { const v = S.views.get(path); v ? editor.restoreViewState(v) : editor.setScrollTop(0); decos?.clear(); }
   drawBar();
@@ -272,6 +291,7 @@ async function showDiff({ line, end, keep } = {}) {
   if (!cur || cur.original !== original || cur.modified !== modified) de.setModel({ original, modified });
   $("msg").hidden = $("editor").hidden = true;
   $("diff").hidden = false;
+  applyWrap();
   const ed = de.getModifiedEditor();
   if (line) highlight(ed, line, end || line);
   else if (!keep) {
@@ -316,6 +336,29 @@ async function refreshOpen() {
   const ed = activeEditor(), v = ed.saveViewState();
   if (S.mode === "diff" || data.deleted) await showDiff({ keep: true }); else showText({ keep: true });
   activeEditor().restoreViewState(v);
+}
+
+/* ------------------------------------------------------------------ wrap */
+// Off for code, on for prose (Markdown, plain text, logs, CSV: anything Monaco has no language
+// for). Wrap toggles it for the open file. Wrapping doesn't change line numbers.
+const PROSE = new Set(["markdown", "plaintext", "restructuredtext"]);
+function wrapping() {
+  const p = S.open && S.open.path;
+  if (!p || !monaco) return false;
+  if (S.wrap.has(p)) return S.wrap.get(p);
+  const m = monaco.editor.getModel(monaco.Uri.from({ scheme: "file", path: "/" + p }));
+  return !!m && PROSE.has(m.getLanguageId());
+}
+function applyWrap() {
+  const o = { wordWrap: wrapping() ? "on" : "off" };
+  editor && editor.updateOptions(o);
+  diffEditor && diffEditor.updateOptions(o);
+  drawBar();
+}
+function toggleWrap() {
+  if (!S.open || $("btn-wrap").disabled) return;
+  S.wrap.set(S.open.path, !wrapping());
+  applyWrap();
 }
 
 /* ------------------------------------------------------------------ copy path:lines */
@@ -363,6 +406,8 @@ function drawBar() {
   const c = p && S.changes.get(p);
   $("badge").textContent = c ? c.status : ""; $("badge").className = c ? "st-" + c.status : "";
   const text = p && (S.open.data.text !== undefined || S.open.data.deleted);
+  $("btn-wrap").disabled = !(text && monaco);
+  $("btn-wrap").classList.toggle("on", !!(text && monaco) && wrapping());
   $("btn-diff").disabled = !(text && canDiff(p));
   $("btn-diff").classList.toggle("on", S.mode === "diff" && !!text);
   $("btn-copy").disabled = !p;
@@ -375,6 +420,7 @@ $("btn-diff").onclick = () => {
   if (S.mode === "diff") { S.mode = "file"; showText(); } else showDiff();
 };
 $("btn-copy").onclick = copyRef;
+$("btn-wrap").onclick = toggleWrap;
 $("btn-follow").onclick = () => { S.follow = !S.follow; store("follow", S.follow ? "1" : "0"); drawBar(); toast(S.follow ? "Following edits: files open as they change" : "Not following edits"); };
 
 /* ------------------------------------------------------------------ hash: #path:12-20 */
@@ -553,6 +599,7 @@ document.addEventListener("keydown", (e) => {
   const mod = e.ctrlKey || e.metaKey;
   if (mod && !e.shiftKey && e.key.toLowerCase() === "p") { e.preventDefault(); $("side").hidden = false; tab("files"); }
   if (mod && e.shiftKey && e.key.toLowerCase() === "f") { e.preventDefault(); $("side").hidden = false; tab("search"); }
+  if (e.altKey && !mod && !e.shiftKey && e.code === "KeyZ") { e.preventDefault(); toggleWrap(); }   // VS Code's key
 });
 
 const side = +load("side");

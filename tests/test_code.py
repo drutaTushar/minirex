@@ -5,8 +5,9 @@
    it is read-only. Also a subdirectory of a repository, and a plain directory without git.
 2. `minirex app add REPO --code`: no app.json needed; name rules; tickets when bin/tkt exists.
 3. copilot with a code app: Claude runs in the repository (with TKT_ACTOR set), the right
-   pane gets "code" and "tickets" tabs in that order, and the proxy gives a server that
-   checks Host and Origin the way tkt does what it expects, while refusing other sites itself.
+   pane gets "code" and "tickets" tabs in that order (tkt with TKT_THEME=dark), and the proxy
+   gives a server that checks Host and Origin the way tkt does what it expects, while
+   refusing other sites itself.
 
 Isolated MINIREX_DIR and HOME; a fake agent and a fake tkt stand in for Claude and tkt."""
 import http.client
@@ -50,7 +51,8 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.reply(403, {{"error": "origin not allowed", "origin": origin}})
         self.rfile.read(int(self.headers.get("Content-Length") or 0))
         self.reply(200, {{"ok": True, "path": self.path, "host": host, "origin": origin,
-                         "forwarded_host": self.headers.get("X-Forwarded-Host")}})
+                         "forwarded_host": self.headers.get("X-Forwarded-Host"),
+                         "theme": os.environ.get("TKT_THEME")}})
     def reply(self, code, obj):
         body = json.dumps(obj).encode()
         self.send_response(code)
@@ -298,6 +300,8 @@ def test_copilot(repo):
         check("a server that checks Host (like tkt) gets 127.0.0.1:<port>; the public host is in X-Forwarded-Host",
               st == 200 and seen.get("host") == f"127.0.0.1:{tport}" and seen.get("forwarded_host") == f"127.0.0.1:{tc.PORT}",
               (st, body))
+        check("tkt is asked for its dark theme, by environment (older tkts refuse unknown flags)",
+              seen.get("theme") == "dark", seen)
         st, _, body = tc.http_req("POST", f"/proxy/{tport}/api/tickets/x", cookie, body="{}",
                                   headers={"Origin": f"http://127.0.0.1:{tc.PORT}", "Content-Type": "application/json"})
         check("a write from copilot's own page passes its Origin check", st == 200

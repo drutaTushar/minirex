@@ -439,7 +439,9 @@ async def ensure_services(app):
         if svc in running:
             continue
         resp = await daemon_call({"op": "new", "name": f"cp-{app['name']}-{svc}", "argv": argv, "cwd": app["dir"],
-                                  "env": session_env({"PORT": "0"}), "rows": 24, "cols": 100,
+                                  # TKT_THEME: tkt's board in copilot's colours. An env var, not
+                                  # `--theme`: an older bin/tkt refuses unknown flags, ignores env vars.
+                                  "env": session_env({"PORT": "0", "TKT_THEME": "dark"}), "rows": 24, "cols": 100,
                                   "meta": {"copilot": 1, "app": app["name"], "role": "service", "service": svc,
                                            "order": i}})
         if resp.get("ok"):

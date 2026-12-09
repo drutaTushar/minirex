@@ -133,10 +133,12 @@ A file-based app says `"preview": ["minirex", "preview"]`; copilot runs that wit
 1. attaches to the app's running Claude session, or starts one with `claude --session-id <uuid>`. The browser only ever gets Claude, never a shell, and copilot only attaches to sessions it started itself;
 2. starts the app's services (the preview, then each of `services`) that aren't running, each as its own minirex session on a port the OS picks (`PORT=0`); minirex's port discovery finds them and the right pane shows them as tabs named after them. Servers Claude starts itself (a Vite dev server, say) show up the same way, as tabs named by port.
 
+**Layout.** Drag the divider to resize the panes, or show one side only with **Claude | Both | App** in the top bar (or by dragging the divider into an edge); the choice is remembered per app. The hidden side keeps running and keeps its size: hiding Claude doesn't resize its terminal, which would make Claude redraw for a narrow width. While Claude is hidden, a dot on **Claude** pulses while it prints and turns solid once it has been quiet for a few seconds, rings the terminal bell, or exits: done, or waiting for you.
+
 **Code apps.** `minirex app add REPO --code` turns a repository into an app without adding a file to it: Claude runs in the repository (with its own `CLAUDE.md`, skills and settings), and the right pane shows
 
-- **code**: `minirex code`, a read-only code browser (Monaco, the editor inside VS Code, from a CDN). It has a file tree, the changes since the last commit with a diff against `HEAD`, search (`git grep`), and *Follow edits*, which opens each file as it changes on disk, as a diff. **Copy path:lines** (or Ctrl+Alt+C) copies `src/app.py:40-52` for the selected lines, to paste into Claude's prompt. It shows only what git doesn't ignore (so no `.env`), never leaves the repository, and has no write API;
-- **tickets**, when the repository has [tkt](https://github.com/drutaTushar/tkt) (`bin/tkt`, or `tkt` on PATH and a `.tickets` directory): tkt's own board, from `tkt serve`. Claude's sessions get `TKT_ACTOR=claude-<conversation>`, so ticket changes say which conversation made them.
+- **code**: `minirex code`, a read-only code browser (Monaco, the editor inside VS Code, from a CDN). It has a file tree, the changes since the last commit with a diff against `HEAD`, search (`git grep`), and *Follow edits*, which opens each file as it changes on disk, as a diff. **Wrap** (Alt+Z) wraps long lines; it starts on for Markdown and plain text and off for code. **Copy path:lines** (or Ctrl+Alt+C) copies `src/app.py:40-52` for the selected lines, to paste into Claude's prompt. It shows only what git doesn't ignore (so no `.env`), never leaves the repository, and has no write API;
+- **tickets**, when the repository has [tkt](https://github.com/drutaTushar/tkt) (`bin/tkt`, or `tkt` on PATH and a `.tickets` directory): tkt's own board, from `tkt serve`, in its dark theme (`TKT_THEME=dark`, which an older tkt ignores) so it matches copilot. Claude's sessions get `TKT_ACTOR=claude-<conversation>`, so ticket changes say which conversation made them.
 
 A code app is defined in minirex itself (`code_app()` in `minirex/apps.py`), so upgrading minirex updates every repository's copy. Only repositories you add show up; there is no default. `minirex code [DIR]` also runs on its own, outside copilot.
 
@@ -176,7 +178,7 @@ python3 tests/test_minirex.py      # 17 end-to-end checks, using a PTY + pyte as
 python3 tests/test_copilot.py      # 30 checks: auth, WebSocket relay, port discovery, proxy, conversations
 python3 tests/test_apps.py         # 22 checks: preview server, first-run setup, Vite behind the proxy, the picker's MCP round trip
 python3 tests/test_cli.py          # 29 checks: the minirex command, app list, daemon restart; installs the package with uv into temp dirs
-python3 tests/test_code.py         # 34 checks: minirex code (git, ignore rules, confinement), --code apps, services, Host/Origin/framing
+python3 tests/test_code.py         # 35 checks: minirex code (git, ignore rules, confinement), --code apps, services, Host/Origin/framing
 ```
 
 `tests/fake_anthropic.py` is a tiny stand-in for the Messages API, used to run Claude Code's TUI offline under minirex while recording its streams.

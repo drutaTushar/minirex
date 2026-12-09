@@ -10,6 +10,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-web-links@0.11.0/lib/addon-web-links.min.js"></script>
 <style>
   :root {
+    color-scheme: dark;
     --bg: #0d1117; --panel: #161b22; --line: #30363d; --ink: #e6edf3; --muted: #8b949e;
     --accent: #58a6ff; --live: #3fb950; --warn: #d29922; --bad: #f85149;
   }
@@ -63,16 +64,29 @@
   .ptab { background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; cursor: pointer; color: var(--muted); }
   .ptab.on { color: var(--ink); border-color: var(--accent); }
   .icon { background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; cursor: pointer; color: var(--muted); }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { background: transparent; border: 0; padding: 2px 9px; cursor: pointer; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { color: var(--ink); background: #21262d; }
+  .attn { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+  .attn.busy { background: var(--muted); animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .2; } }
 
-  #split { flex: 1; display: flex; min-height: 0; }
+  #split { flex: 1; display: flex; min-height: 0; position: relative; }
   #left { position: relative; min-width: 200px; background: var(--bg); }
   #term { position: absolute; inset: 6px 4px 4px 8px; }
   #divider { width: 6px; cursor: col-resize; background: var(--line); flex: none; }
   #divider:hover, #divider.drag { background: var(--accent); }
-  #right { flex: 1; position: relative; min-width: 200px; background: #fff; }
+  #right { flex: 1; position: relative; min-width: 200px; background: var(--bg); }
   #preview { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
+  #studio.dark-app #preview { background: var(--bg); }   /* code apps: no white flash while a page loads */
   #right.drag #preview { pointer-events: none; }
-  #preview-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; color: #57606a; padding: 30px; background: #f6f8fa; }
+  #preview-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--muted); padding: 30px; background: var(--bg); }
+  /* One side only: it covers the split; the hidden side keeps its size, so Claude's terminal
+     isn't resized when it's hidden. Dragging the divider into an edge previews the collapse. */
+  #split.only-claude #left, #split.only-app #right { position: absolute; inset: 0; z-index: 3; }
+  #split.only-claude #right, #split.only-claude #divider, #split.only-app #left, #split.only-app #divider { visibility: hidden; }
+  #split.will-app #left, #split.will-claude #right { opacity: .35; }
   #overlay { position: absolute; inset: 0; background: #0d1117e6; display: flex; align-items: center; justify-content: center; z-index: 10; }
   #overlay .box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px 24px; max-width: 440px; display: flex; flex-direction: column; gap: 12px; }
   #overlay .box .actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -97,6 +111,11 @@
     </div>
     <span id="conn" class="pill"></span>
     <div class="spacer"></div>
+    <div id="layout" class="seg" title="Show Claude, the app, or both">
+      <button data-layout="claude" title="Claude only (the app keeps running)">Claude<span id="attn" class="attn" hidden></span></button>
+      <button data-layout="both" title="Claude and the app side by side">Both</button>
+      <button data-layout="app" title="The app only (Claude keeps running)">App</button>
+    </div>
     <div id="port-tabs"></div>
     <button class="icon" id="reload-preview" title="Reload the preview">↻</button>
     <a class="icon" id="open-preview" target="_blank" title="Open the preview in a new tab">↗</a>
@@ -164,6 +183,17 @@ function studio(appName) {
   let conv = new URLSearchParams(location.search).get("conv") || "";
   let ws = null, ended = false, retry = 0, info = null, ports = [], selected = null;
 
+  // -- layout: Claude | Both | App, remembered per app. Applied before the terminal is sized.
+  const layoutKey = "copilot.layout." + appName;
+  let layout = localStorage.getItem(layoutKey) || "both", dragging = false;
+  let quietTimer = null, settleUntil = 0, replayUntil = 0;   // attention, below
+  function applyLayout() {
+    $("split").classList.toggle("only-claude", layout === "claude");
+    $("split").classList.toggle("only-app", layout === "app");
+    for (const b of $("layout").querySelectorAll("[data-layout]")) b.classList.toggle("on", b.dataset.layout === layout);
+  }
+  applyLayout();
+
   // -- terminal: xterm.js is the only terminal emulator; bytes go in and out untouched
   const term = new Terminal({
     cursorBlink: true, fontSize: 13, scrollback: 10000, allowProposedApi: true, macOptionIsMeta: true,
@@ -179,9 +209,13 @@ function studio(appName) {
   const send = (bytes) => { if (ws && ws.readyState === 1) ws.send(bytes); };
   term.onData((d) => send(utf8.encode(d)));
   term.onBinary((d) => send(Uint8Array.from(d, (c) => c.charCodeAt(0) & 255)));
-  term.onResize(({ rows, cols }) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "resize", rows, cols })); });
+  term.onResize(({ rows, cols }) => {
+    settleUntil = Date.now() + 1500;        // Claude redraws for the new size: that isn't work
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "resize", rows, cols }));
+  });
   let fitTimer = null;
-  new ResizeObserver(() => { clearTimeout(fitTimer); fitTimer = setTimeout(() => fit.fit(), 50); }).observe($("left"));
+  // Resizing the terminal resizes Claude's PTY and Claude redraws, so not while the divider moves.
+  new ResizeObserver(() => { clearTimeout(fitTimer); fitTimer = setTimeout(() => { if (!dragging) fit.fit(); }, 50); }).observe($("left"));
   document.fonts && document.fonts.ready.then(() => fit.fit());
 
   function setConn(text, cls) { $("conn").textContent = text; $("conn").className = "pill " + (cls || ""); }
@@ -193,18 +227,19 @@ function studio(appName) {
     setConn(conv === "new" ? "starting Claude…" : "connecting…", "warn");
     ws.onopen = () => {
       term.reset();                       // the daemon replays a snapshot onto a clean terminal
+      settleUntil = replayUntil = Date.now() + 1500;   // ... and old output (bells too) isn't Claude working
       fit.fit();
       ws.send(JSON.stringify({ type: "hello", rows: term.rows, cols: term.cols }));
     };
     ws.onmessage = (ev) => {
-      if (typeof ev.data !== "string") { term.write(new Uint8Array(ev.data)); return; }
+      if (typeof ev.data !== "string") { term.write(new Uint8Array(ev.data)); noteOutput(); return; }
       const m = JSON.parse(ev.data);
       if (m.type === "session") {
         retry = 0;
         setConn("live", "ok");
         if (conv !== m.conv) { conv = m.conv; history.replaceState(null, "", `/app/${enc(appName)}?conv=${enc(conv)}`); }
         hideOverlay();
-        term.focus();
+        if (layout !== "app") term.focus();
         loadInfo();
       } else if (m.type === "status") {      // e.g. first-run setup (npm install) before Claude starts
         setConn(m.text, "warn");
@@ -214,6 +249,7 @@ function studio(appName) {
       } else if (m.type === "exit") {
         ended = true;
         setConn("ended");
+        if (layout === "app") attention("wait");
         overlay(`Claude exited${m.status ? ` (status ${esc(m.status)})` : ""}.`, [
           ["Resume this conversation", () => restart(conv)],
           ["New conversation", () => restart("new")],
@@ -223,6 +259,7 @@ function studio(appName) {
       } else if (m.type === "error") {
         ended = true;
         setConn("error");
+        if (layout === "app") attention("wait");
         overlay(esc(m.error), [["New conversation", () => restart("new")], ["All apps", () => { location.href = "/"; }]]);
       }
     };
@@ -257,6 +294,7 @@ function studio(appName) {
     try { info = await api(`/api/apps/${enc(appName)}`); } catch (e) { return; }
     if (info.error) { overlay(esc(info.error), [["All apps", () => { location.href = "/"; }]]); return; }
     $("app-title").textContent = info.title;
+    $("studio").classList.toggle("dark-app", info.kind === "code");
     document.title = info.title + " · copilot";
     const cur = info.conversations.find((c) => c.id === conv);
     $("conv-btn").textContent = cur ? convTitle(cur) : "New conversation";
@@ -317,21 +355,60 @@ function studio(appName) {
   }
   $("reload-preview").onclick = () => { if (selected) $("preview").src = `/proxy/${selected}/`; };
 
-  // -- split pane
+  // -- split pane: drag the divider; drag it into an edge to show one side only
   let ratio = +localStorage.getItem("copilot.split") || 0.45;
   const applySplit = () => { $("left").style.flex = `0 0 ${(ratio * 100).toFixed(2)}%`; };
   applySplit();
   $("divider").onpointerdown = (e) => {
     $("divider").setPointerCapture(e.pointerId);
     $("divider").classList.add("drag"); $("right").classList.add("drag");
-    const box = $("split").getBoundingClientRect();
-    $("divider").onpointermove = (ev) => { ratio = Math.min(0.8, Math.max(0.2, (ev.clientX - box.left) / box.width)); applySplit(); };
+    const box = $("split").getBoundingClientRect(), before = ratio;
+    let edge = null;
+    dragging = true;
+    $("divider").onpointermove = (ev) => {
+      const x = (ev.clientX - box.left) / box.width;
+      edge = x < 0.06 ? "app" : x > 0.94 ? "claude" : null;
+      $("split").classList.toggle("will-app", edge === "app");
+      $("split").classList.toggle("will-claude", edge === "claude");
+      ratio = Math.min(0.8, Math.max(0.2, x)); applySplit();
+    };
     $("divider").onpointerup = () => {
       $("divider").onpointermove = $("divider").onpointerup = null;
       $("divider").classList.remove("drag"); $("right").classList.remove("drag");
-      localStorage.setItem("copilot.split", ratio); fit.fit();
+      $("split").classList.remove("will-app", "will-claude");
+      dragging = false;
+      if (edge) { ratio = before; applySplit(); }      // "Both" comes back at the old split
+      localStorage.setItem("copilot.split", ratio);
+      if (edge) setLayout(edge); else fit.fit();
     };
   };
+
+  function setLayout(l) {
+    layout = ["claude", "app"].includes(l) ? l : "both";
+    localStorage.setItem(layoutKey, layout);
+    applyLayout();
+    if (layout === "app") { term.blur(); return; }
+    attention(null);
+    requestAnimationFrame(() => { fit.fit(); term.focus(); });
+  }
+  $("layout").onclick = (e) => { const b = e.target.closest("[data-layout]"); if (b) setLayout(b.dataset.layout); };
+
+  // -- attention, while Claude is hidden: a pulsing dot on "Claude" while it prints (working),
+  // a solid one once it has been quiet for a few seconds (done, or waiting for you), rang the
+  // terminal bell, or exited. Claude Code redraws its spinner many times a second while it works.
+  // Output just after a resize or a reconnect is a repaint, and is ignored; bells only after a reconnect.
+  function attention(state) {
+    clearTimeout(quietTimer);
+    $("attn").hidden = !state;
+    $("attn").className = "attn " + (state || "");
+    $("attn").title = state === "busy" ? "Claude is working" : "Claude has stopped: done, or waiting for you";
+  }
+  function noteOutput() {
+    if (layout !== "app" || Date.now() < settleUntil) return;
+    attention("busy");
+    quietTimer = setTimeout(() => attention("wait"), 3000);
+  }
+  term.onBell(() => { if (layout === "app" && Date.now() >= replayUntil) attention("wait"); });
 
   loadInfo();
   connect();
