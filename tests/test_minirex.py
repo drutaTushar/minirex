@@ -1,6 +1,7 @@
 """End-to-end tests. Run: python3 tests/test_minirex.py   (needs: pip install pyte)"""
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -92,6 +93,37 @@ def main():
 
     mr("ls", env=ENV)
     mr("daemon", "--stop", "--force", env=ENV)
+
+    # 10. a daemon started where signals are ignored (under nohup, as a shell's background job)
+    # doesn't pass that on: ignored signals survive exec, and a session that ignores SIGHUP
+    # can't be ended by `minirex kill`. Python also ignores SIGPIPE, which makes `cmd | head` noisy.
+    tmp2 = tempfile.mkdtemp(prefix="mrx-sig-")
+    env2 = dict(ENV, MINIREX_DIR=tmp2)
+    probe = os.path.join(tmp2, "sigign.txt")
+
+    def like_nohup():
+        for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT):
+            signal.signal(sig, signal.SIG_IGN)
+    r = subprocess.run([sys.executable, MINIREX, "new", "probe", "-d", "--", "sh", "-c",
+                        f"grep SigIgn /proc/$$/status > {probe}; sleep 30"],
+                       capture_output=True, text=True, env=env2, timeout=20, preexec_fn=like_nohup)
+    for _ in range(50):
+        if os.path.exists(probe) and os.path.getsize(probe):
+            break
+        time.sleep(0.1)
+    mask = open(probe).read().split()[-1] if os.path.exists(probe) else ""
+    names = [signal.Signals(i).name for i in range(1, 32) if mask and int(mask, 16) >> (i - 1) & 1]
+    check("sessions start with no ignored signals, whatever started the daemon", mask and not names,
+          f"{r.stdout}{r.stderr} ignored: {names}")
+    mr("kill", "probe", env=env2)
+    for _ in range(30):
+        if "probe" not in mr("ls", env=env2).stdout:
+            break
+        time.sleep(0.1)
+    check("... so `minirex kill` ends them", "probe" not in mr("ls", env=env2).stdout, mr("ls", env=env2).stdout)
+    mr("daemon", "--stop", "--force", env=env2)
+    shutil.rmtree(tmp2, ignore_errors=True)
+
     print(f"\n{sum(passed)}/{len(passed)} passed")
     shutil.rmtree(TMP, ignore_errors=True)
     sys.exit(0 if all(passed) else 1)

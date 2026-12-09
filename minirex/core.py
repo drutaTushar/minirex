@@ -699,6 +699,17 @@ class Session:
         rows, cols = self.rows, self.cols
         pid, fd = pty.fork()     # fork + setsid + make the PTY slave the controlling tty on fds 0,1,2
         if pid == 0:             # child
+            # Start the program with default signal handling, as a terminal would. Ignored signals
+            # survive exec: Python ignores SIGPIPE and SIGXFSZ (`cmd | head` would print "Broken
+            # pipe"), and a daemon started under nohup or as a background job ignores SIGHUP or
+            # SIGINT (`minirex kill` would do nothing).
+            for sig in signal.valid_signals():
+                try:
+                    if signal.getsignal(sig) == signal.SIG_IGN:
+                        signal.signal(sig, signal.SIG_DFL)
+                except (OSError, ValueError):
+                    pass
+            signal.pthread_sigmask(signal.SIG_SETMASK, ())
             try:
                 set_winsize(0, rows, cols)
                 os.chdir(self.cwd)
