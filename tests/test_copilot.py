@@ -254,10 +254,11 @@ def run(app_dir, token):
 
     # -- the preview server is its own minirex session; its port is discovered and pushed
     def has_preview(x):
-        return x["type"] == "ports" and any(p["role"] == "preview" for p in x["ports"])
+        return x["type"] == "ports" and any(p["name"] == "preview" for p in x["ports"])
     _, msgs, ok = w.collect(lambda o, m: any(has_preview(x) for x in m), timeout=10)
     ports = next((x["ports"] for x in reversed(msgs) if has_preview(x)), [])
-    check("preview port discovered, pushed to the browser, listed first", ok and ports[0]["role"] == "preview", msgs)
+    check("preview port discovered, pushed to the browser, listed first, named",
+          ok and ports[0]["name"] == "preview" and ports[0]["role"] == "service", msgs)
     pport = ports[0]["port"] if ports else 0
     r = subprocess.run([sys.executable, MINIREX, "ls"], env=ENV, capture_output=True, text=True)
     check("minirex ls shows the preview's port", f"ports {pport}" in r.stdout, r.stdout)
@@ -298,6 +299,9 @@ def run(app_dir, token):
           st == 200 and isinstance(status, dict) and status["a.mmd"]["ok"] is False, (st, status))
     st, _, _ = http_req("GET", f"/proxy/{pport}/", None)
     check("proxy needs the cookie too", st == 401, st)
+    st, _, _ = http_req("POST", f"/proxy/{pport}/api/status", cookie, body="{}",
+                        headers={"Content-Type": "application/json", "Origin": "http://evil.example"})
+    check("proxy refuses a request from another site", st == 403, st)
     st, _, _ = http_req("GET", "/proxy/1/", cookie)
     check("proxy refuses ports no copilot session owns", st == 404, st)
 

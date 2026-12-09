@@ -6,18 +6,23 @@ plugs into minirex copilot. The reference apps are in
 <https://github.com/drutaTushar/minirex/tree/main/apps>. Before you start, read the one
 closest to the pattern you choose (section 4).
 
-**Prerequisite:** minirex 0.3 or newer is installed on this machine, once for all projects:
+**Prerequisite:** minirex 0.4 or newer is installed on this machine, once for all projects:
 
 ```bash
 uv tool install git+https://github.com/drutaTushar/minirex    # or pipx install …
-minirex --version                                             # minirex 0.3.0 or newer
+minirex --version                                             # minirex 0.4.0 or newer
 ```
 
 That gives one `minirex` command: `minirex copilot` (the web app), `minirex app` (which apps
-it serves), `minirex preview` (the live-preview server for file-based apps) and
-`minirex assets` (where the helper files live). Nothing from minirex is copied into this
-project, except the Vite plugin if you use Vite (section 8). If `minirex` isn't installed,
-stop and ask; don't vendor minirex into the project.
+it serves), `minirex preview` (the live-preview server for file-based apps), `minirex code`
+(a read-only code browser) and `minirex assets` (where the helper files live). Nothing from
+minirex is copied into this project, except the Vite plugin if you use Vite (section 8). If
+`minirex` isn't installed, stop and ask; don't vendor minirex into the project.
+
+**Maybe no app is needed.** For reading the project's code and tickets next to Claude,
+`minirex app add <project> --code` already does it: Claude runs in the project, and the
+right pane shows the code browser and, if the project has tkt, its board. Build an app when
+the project needs a page of its own.
 
 ## 1. What a copilot app is
 
@@ -85,22 +90,29 @@ directory, resolving symlinks.
    `--resume <uuid>` for a past conversation. Each conversation is its own Claude process,
    and several can be live at once. Anything Claude starts, including your MCP server, can
    therefore run **in several copies at the same time**. Design for that (section 8).
-3. **preview** (optional, from `app.json`), started once per app (not per conversation),
-   with `PORT=0` in its environment.
+3. **services** (optional, from `app.json`): the `preview`, then each of `services`, started
+   once per app (not per conversation), each as its own session with `PORT=0` in its
+   environment. One that isn't running is started again the next time the app is opened.
 
-**The right pane** shows every TCP port listened on by the preview's process tree or by any
+**The right pane** shows every TCP port listened on by a service's process tree or by any
 descendant of Claude: servers Claude starts, and MCP servers. Claude's own sockets are
-never shown. When there are several ports, the preview comes first, then the rest by port
-number, each as a tab. Before anything listens, the pane shows the `empty` text.
+never shown. Each port is a tab: services first, in `app.json` order and named after them,
+then the rest, named by port number. Before anything listens, the pane shows the `empty`
+text.
 
 **The proxy** at `/proxy/<port>/`:
 
 - strips the prefix, so your server sees `/`, `/app.js`, `/ws`;
-- adds `X-Forwarded-Prefix: /proxy/<port>`;
-- leaves `Host` alone, so your server sees copilot's public hostname: don't validate it;
+- sends `Host: 127.0.0.1:<port>`, and `Origin: http://127.0.0.1:<port>` when the browser
+  sent an Origin, so a server that checks them (against DNS rebinding or cross-site
+  requests) accepts the request without configuration. Copilot itself refuses requests
+  whose Origin isn't its own;
+- adds `X-Forwarded-Host` (copilot's public host) and `X-Forwarded-Prefix: /proxy/<port>`;
 - uses one HTTP/1.1 request per connection (`Connection: close`);
 - passes WebSocket upgrades through;
 - rewrites `Location` headers to the prefixed path;
+- lets copilot frame a page that refuses all framing (`X-Frame-Options: DENY` becomes
+  `SAMEORIGIN`, `frame-ancestors 'none'` becomes `'self'`), since the pane is an iframe;
 - strips copilot's own cookie.
 
 Every response must *start* within 120 s, so don't long-poll; use a WebSocket to push.
@@ -156,6 +168,7 @@ files inside a minirex checkout or install by absolute path: use the `minirex` c
   "agent": ["claude"],
   "preview": ["minirex", "preview"],
   "artifacts": {"dir": "specs", "ext": [".yaml", ".yml"]},
+  "services": [{"name": "tickets", "run": ["bin/tkt", "serve"], "if": "bin/tkt"}],
   "setup": {"unless": "node_modules", "run": ["npm", "install", "--no-audit", "--no-fund"]},
   "empty": "Nothing to show yet. Ask Claude to create a spec."
 }
@@ -166,6 +179,7 @@ files inside a minirex checkout or install by absolute path: use the `minirex` c
 | `title`, `description` | Shown in copilot's app list. |
 | `agent` | Always `claude`. Extra Claude Code flags may follow, e.g. `["claude", "--model", "sonnet"]`. Copilot appends `--session-id` or `--resume`. |
 | `preview` | Optional command started once per app, in the app directory, with `PORT=0`. `["minirex", "preview"]` runs the same minirex as copilot (installed or not); `python3` is replaced by copilot's own Python. Omit it when Claude or the MCP server starts the server (B, C). |
+| `services` | Optional list of more servers, each a tab named `name` (`^[a-z0-9][a-z0-9_-]{0,40}$`): `run` is the command, started like `preview` (and `bin/tkt`-style relative paths are relative to the app directory); `if` names a path that must exist for it to start. |
 | `artifacts` | Only read by `minirex preview`: the directory and extensions it serves and watches. |
 | `setup` | Optional `{"unless": <path>, "run": [argv]}`: runs `argv` in the app directory before Claude starts, whenever `<path>` doesn't exist. If the command fails, the browser shows its output. |
 | `empty` | Optional text for the right pane before any port is open. |
@@ -244,13 +258,13 @@ contract: relative URLs and a status report.
   which means choosing the port first.
   - **Vite:** copy the plugin into the app, `cp "$(minirex assets)/vite-copilot.mjs" .`, and
     add `import copilot from "./vite-copilot.mjs"` and `plugins: [copilot()]`. It picks the port,
-    sets `base`, makes HMR work through the proxy, opens `allowedHosts`, and writes compile
-    errors to `.preview/status.json`. It also writes the running server's pid and port to
+    sets `base`, makes HMR work through the proxy, and writes compile errors to
+    `.preview/status.json`. It also writes the running server's pid and port to
     `.preview/server.json`.
   - **Others:** use the framework's base-path option (`basePath`, `--base`,
     `root_path`…), or read `X-Forwarded-Prefix`.
-- Accept any `Host` header, and any `Origin` on WebSockets: both carry copilot's public
-  hostname.
+- Host and Origin checks are fine: through the proxy they say `127.0.0.1:<port>`. Read
+  `X-Forwarded-Host` if you need the public name.
 - Avoid cookies. If you need one, scope it with `Path=<X-Forwarded-Prefix>/`.
 
 ### B: a server Claude starts
@@ -515,7 +529,7 @@ Then in copilot:
 | No tab appears | server detached (`&`, `nohup`, docker), or bound to another host | background command, `127.0.0.1`, stay a child |
 | MCP server "failed" / garbage in Claude's logs | something printed to stdout | redirect `console.log` to stderr |
 | Two tabs disagree | two conversations, two server copies, in-memory state | state in a file, atomic write, watch it |
-| Vite page blank, or "Blocked request. This host is not allowed" | missing `vite-copilot.mjs` (Vite emits `/@vite/client`, checks `Host`) | add the plugin |
+| Vite page blank | missing `vite-copilot.mjs` (Vite emits absolute URLs like `/@vite/client`) | add the plugin |
 | Claude says "done" but it's broken | Claude can't see the pane | report errors and warnings in status.json and tell Claude to read it |
 | Claude edits the wrong file for "this" | no context | `info` / `kit.update()` or a `get_selection` tool, mentioned in CLAUDE.md |
 | Orphaned servers after conversations end | MCP server ignores stdin close | exit on stdin `close` and SIGTERM |

@@ -141,7 +141,7 @@ def open_preview(app, cookie):
     w.send_json({"type": "hello", "rows": 24, "cols": 80})
 
     def preview(m):
-        return next((p for x in m if x["type"] == "ports" for p in x["ports"] if p["role"] == "preview"), None)
+        return next((p for x in m if x["type"] == "ports" for p in x["ports"] if p["name"] == "preview"), None)
     _, msgs, _ = w.collect(lambda o, m: preview(m) is not None, timeout=15)
     w.close()
     p = preview(msgs)
@@ -175,7 +175,8 @@ def test_installed(orders):
     tools, bindir = os.path.join(TMP, "uv-tools"), os.path.join(TMP, "uv-bin")
     env = dict(tc.ENV, UV_TOOL_DIR=tools, UV_TOOL_BIN_DIR=bindir, MINIREX_DIR=os.path.join(TMP, "mrx-installed"))
     env["HOME"] = os.environ.get("HOME", TMP)     # uv's cache and Python downloads live there
-    r = subprocess.run([uv, "tool", "install", ROOT], env=env, capture_output=True, text=True, timeout=300)
+    # --reinstall: uv caches a local directory's build until pyproject.toml changes
+    r = subprocess.run([uv, "tool", "install", "--reinstall", ROOT], env=env, capture_output=True, text=True, timeout=300)
     exe = os.path.join(bindir, "minirex")
     for leftover in ("build", "minirex.egg-info"):                       # setuptools' in-tree leftovers
         shutil.rmtree(os.path.join(ROOT, leftover), ignore_errors=True)
@@ -187,7 +188,7 @@ def test_installed(orders):
     check("the installed minirex runs", r.stdout.strip() == f"minirex {VERSION}", r)
     assets = mrx("assets", env=env, exe=exe).stdout.strip()
     check("the package carries the page, the viewer kit and the Vite plugin",
-          assets.startswith(tools) and all(os.path.isfile(os.path.join(assets, f)) for f in ("web/copilot.html", "viewer-kit/kit.js", "vite-copilot.mjs")),
+          assets.startswith(tools) and all(os.path.isfile(os.path.join(assets, f)) for f in ("web/copilot.html", "web/code.html", "viewer-kit/kit.js", "vite-copilot.mjs")),
           assets)
     cp, cookie, banner = start_copilot([exe, "copilot", "--apps", orders], env)
     try:

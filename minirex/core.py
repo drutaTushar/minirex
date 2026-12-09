@@ -22,8 +22,9 @@ Commands
     minirex bridge                         stdin/stdout <-> daemon socket (used over ssh)
 
     minirex copilot [--port 7777]          Claude Code in the browser, next to a live preview
-    minirex app ls|add PATH|rm NAME        the apps copilot serves
+    minirex app ls|add PATH [--code]|rm NAME   the apps copilot serves (--code: a repository)
     minirex preview                        live-preview server for a file-based app (run in its dir)
+    minirex code [DIR]                     read-only code browser for a repository (a code app's tab)
     minirex assets                         where the helper files live (vite-copilot.mjs, viewer-kit/)
 
 The session commands take --host USER@HOST to run against a remote daemon over SSH.
@@ -51,8 +52,9 @@ import threading
 import time
 import tty
 
-VERSION = "0.3.0"     # 0.2: session meta, `watch` op, listening-port discovery, env unset on `new`
+VERSION = "0.4.0"     # 0.2: session meta, `watch` op, listening-port discovery, env unset on `new`
                       # 0.3: a package with one `minirex` command (copilot, app, preview); no protocol change
+                      # 0.4: code apps, `minirex code`, app services; no protocol change
 PKG_DIR = os.path.dirname(os.path.abspath(__file__))
 MAIN_PY = os.path.join(PKG_DIR, "__main__.py")     # how minirex starts itself (daemon, previews)
 BASE_DIR = os.environ.get("MINIREX_DIR") or os.path.join(os.path.expanduser("~"), ".minirex")
@@ -1388,11 +1390,11 @@ def decode_cmd(args):
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
-LOCAL_COMMANDS = ("copilot", "app", "preview", "assets")
+LOCAL_COMMANDS = ("copilot", "app", "preview", "code", "assets")
 
 
 def run_local_command(cmd, argv):
-    """copilot, app, preview, assets: local tools with their own options."""
+    """copilot, app, preview, code, assets: local tools with their own options."""
     if cmd == "copilot":
         from . import copilot
         return copilot.main(argv)
@@ -1408,6 +1410,17 @@ def run_local_command(cmd, argv):
             sys.exit("minirex preview: no app.json here; run it in an app directory")
         from . import preview_server
         return preview_server.main()
+    if cmd == "code":
+        ap = argparse.ArgumentParser(prog="minirex code", description=(
+            "Read-only code browser for a repository, in the browser (Monaco). It shows what git doesn't "
+            "ignore, the changes since the last commit, and searches with git grep. Copilot runs it as the "
+            "\"code\" tab of a code app (minirex app add REPO --code)."))
+        ap.add_argument("dir", nargs="?", default=".", help="the directory to browse (default: here)")
+        ap.add_argument("--port", type=int, default=int(os.environ.get("PORT") or 0),
+                        help="port on 127.0.0.1 (default: $PORT, or 0 = any free port)")
+        args = ap.parse_args(argv)
+        from . import codeview
+        return codeview.main(args.dir, args.port)
     if cmd == "assets":
         argparse.ArgumentParser(prog="minirex assets", description=(
             "Print the directory holding the files apps may copy or use: vite-copilot.mjs (the Vite plugin), "
@@ -1454,8 +1467,9 @@ def main(argv=None):
     p.add_argument("--input-only", action="store_true")
     p.add_argument("--no-color", action="store_true")
     sub.add_parser("copilot", help="Claude Code in the browser, next to a live preview (minirex copilot -h)")
-    sub.add_parser("app", help="the apps copilot serves: ls, add PATH, rm NAME")
+    sub.add_parser("app", help="the apps copilot serves: ls, add PATH [--code], rm NAME")
     sub.add_parser("preview", help="live-preview server for a file-based app; run it in the app directory")
+    sub.add_parser("code", help="read-only code browser for a repository (minirex code [DIR])")
     sub.add_parser("assets", help="print where the helper files live (vite-copilot.mjs, viewer-kit/)")
     p = sub.add_parser("decode", help="annotate raw bytes from a file, stdin or a .cast recording")
     p.add_argument("file", nargs="?")

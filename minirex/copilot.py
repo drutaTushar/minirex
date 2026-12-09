@@ -5,7 +5,8 @@ working on on the right.
 
     browser ── HTTP / WebSocket ──► copilot ── unix socket ──► minirex daemon ── PTY ──► claude
                                        │                            │ (owns every process)
-                                       └── /proxy/<port>/ ── TCP ──► preview server, dev servers…
+                                       └── /proxy/<port>/ ── TCP ──► the app's services (preview,
+                                                                     code browser, tkt), dev servers…
 
 copilot is just another minirex client, like `minirex attach`, with a browser instead of a
 terminal. It never parses the terminal stream: PTY bytes go to xterm.js untouched, and
@@ -13,8 +14,10 @@ xterm.js is the one terminal emulator in the path. Multiplexing other streams ne
 help from minirex either: copilot runs next to the daemon, so it dials the ports that
 minirex's `watch` op reports and splices bytes (HTTP, WebSocket, anything).
 
-Apps are directories with an app.json; `minirex app add|rm|ls` keeps the list (in
-~/.minirex/copilot.json), and --apps replaces it for one run. Opening an app attaches to its running
+Apps are directories with an app.json, or repositories added with `--code`; `minirex app
+add|rm|ls` keeps the list (in ~/.minirex/copilot.json), and --apps replaces it for one run.
+An app's services (its "preview", and the servers in "services") each run as a minirex
+session and show as named tabs on the right. Opening an app attaches to its running
 Claude session or starts one; the browser only ever gets Claude, never a shell. Each
 conversation is its own minirex session started with `claude --session-id <uuid>`, so past
 conversations can be reopened from the web with `claude --resume <uuid>`.
@@ -91,14 +94,41 @@ def agent_argv(app):
     return list(Config.agent or app.get("agent") or ["claude"])
 
 
-def preview_argv(app):
-    """`minirex ...` runs this same minirex (installed or not); `python3` runs copilot's Python."""
-    argv = list(app.get("preview") or [])
-    if argv and argv[0] == "minirex":
+def service_argv(app, argv):
+    """`minirex ...` runs this same minirex (installed or not); `python3` runs copilot's Python;
+    a relative path such as bin/tkt is relative to the app directory."""
+    argv = [str(a) for a in argv]
+    if argv[0] == "minirex":
         argv[:1] = [sys.executable, mrx.MAIN_PY]
-    elif argv and argv[0] in ("python", "python3"):
+    elif argv[0] in ("python", "python3"):
         argv[0] = sys.executable
+    elif "/" in argv[0] and not os.path.isabs(argv[0]):
+        argv[0] = os.path.join(app["dir"], argv[0])
     return argv
+
+
+def app_services(app):
+    """[(name, argv)] in tab order: app.json's "preview" (named preview), then its "services":
+    [{"name": "tickets", "run": ["bin/tkt", "serve"], "if": "bin/tkt"}] ("if": only when that
+    path exists in the app directory). Each runs as its own session, with PORT=0."""
+    specs = [{"name": "preview", "run": app["preview"]}] if app.get("preview") else []
+    specs += [x for x in app.get("services") or [] if isinstance(x, dict)]
+    out, seen = [], set()
+    for x in specs:
+        name, argv = str(x.get("name") or ""), x.get("run")
+        if not registry.APP_NAME.match(name) or name in seen or not isinstance(argv, list) or not argv:
+            continue
+        if x.get("if") and not os.path.exists(os.path.join(app["dir"], str(x["if"]))):
+            continue
+        seen.add(name)
+        out.append((name, service_argv(app, argv)))
+    return out
+
+
+def service_of(s):
+    """The service a session runs, or None (an agent). Copilot 0.3 called its one service's role "preview"."""
+    meta = s.get("meta") or {}
+    return meta.get("service") or ("preview" if meta.get("role") == "preview" else None)
 
 
 # If the daemon was started from inside a Claude Code session, its environment carries that
@@ -253,20 +283,23 @@ class Fleet:
 
     @staticmethod
     def exposed(s):
-        """Ports worth showing: everything a preview session listens on, and whatever servers
+        """Ports worth showing: everything a service session listens on, and whatever servers
         the agent *starts* (its child processes). Never the agent process's own sockets:
         Claude Code listens on localhost for its own purposes."""
         role = (s.get("meta") or {}).get("role")
         return [p for p in s.get("ports") or [] if not (role == "agent" and p.get("pid") == s.get("pid"))]
 
     def ports(self, app_name):
+        """Services first, in the app's order, labelled with their names; then the agent's servers."""
         out = []
         for s in self.sessions.values():
             if is_ours(s, app_name):
+                svc = service_of(s)
                 for p in self.exposed(s):
                     out.append({"port": p["port"], "cmd": p.get("cmd", ""), "session": s["name"],
-                                "role": s["meta"].get("role")})
-        out.sort(key=lambda p: (p["role"] != "preview", p["port"]))
+                                "role": "service" if svc else s["meta"].get("role"), "name": svc,
+                                "order": s["meta"].get("order", 0)})
+        out.sort(key=lambda p: (p["name"] is None, p["order"], p["port"]))
         return out
 
     def target(self, port):
@@ -351,8 +384,11 @@ async def ensure_agent(app, conv, rows, cols):
             raise CopilotError("this conversation has no saved messages to resume")
         extra = ["--resume", conv]
     name = f"cp-{app['name']}-{conv[:8]}"
+    env = {}
+    if app.get("kind") == "code" and "TKT_ACTOR" not in os.environ:
+        env["TKT_ACTOR"] = f"claude-{conv[:8]}"     # tkt records who changed a ticket; one name per conversation
     resp = await daemon_call({"op": "new", "name": name, "argv": agent_argv(app) + extra, "cwd": app["dir"],
-                              "env": session_env(), "unset": CLAUDE_SESSION_MARKERS, "rows": rows, "cols": cols,
+                              "env": session_env(env), "unset": CLAUDE_SESSION_MARKERS, "rows": rows, "cols": cols,
                               "meta": {"copilot": 1, "app": app["name"], "role": "agent", "conv": conv}})
     if not resp.get("ok") and "exists" not in str(resp.get("error")):
         raise CopilotError(resp.get("error") or "could not start the session")
@@ -392,15 +428,24 @@ async def ensure_setup(app, notify):
         notify("Setup done.")
 
 
-async def ensure_preview(app):
-    argv = preview_argv(app)
-    if not argv or any(s["meta"].get("role") == "preview" for s in await app_sessions(app["name"])):
+async def ensure_services(app):
+    """Start the app's services that aren't running. One that exited starts again the next
+    time the app is opened."""
+    services = app_services(app)
+    if not services:
         return
-    resp = await daemon_call({"op": "new", "name": f"cp-{app['name']}-preview", "argv": argv, "cwd": app["dir"],
-                              "env": session_env({"PORT": "0"}), "rows": 24, "cols": 100,
-                              "meta": {"copilot": 1, "app": app["name"], "role": "preview"}})
-    if resp.get("ok"):
-        log(f"{app['name']}: started preview: {' '.join(argv)}")
+    running = {service_of(s) for s in await app_sessions(app["name"])}
+    for i, (svc, argv) in enumerate(services):
+        if svc in running:
+            continue
+        resp = await daemon_call({"op": "new", "name": f"cp-{app['name']}-{svc}", "argv": argv, "cwd": app["dir"],
+                                  "env": session_env({"PORT": "0"}), "rows": 24, "cols": 100,
+                                  "meta": {"copilot": 1, "app": app["name"], "role": "service", "service": svc,
+                                           "order": i}})
+        if resp.get("ok"):
+            log(f"{app['name']}: started {svc}: {' '.join(argv)}")
+        else:
+            log(f"{app['name']}: {svc} didn't start: {resp.get('error')}")
 
 
 async def app_summary(app, live_sessions, limit=None):
@@ -414,8 +459,8 @@ async def app_summary(app, live_sessions, limit=None):
         convs.append({"id": cid, "title": None, "updated": s.get("created", 0), "live": True,
                       "clients": s.get("clients", 0)})
     convs.sort(key=lambda c: (not c["live"], -c["updated"]))
-    return {"name": app["name"], "title": app.get("title") or app["name"],
-            "description": app.get("description", ""), "preview": bool(app.get("preview")), "empty": app.get("empty"),
+    return {"name": app["name"], "title": app.get("title") or app["name"], "kind": app.get("kind"),
+            "description": app.get("description", ""), "preview": bool(app_services(app)), "empty": app.get("empty"),
             "conversations": convs[:limit] if limit else convs, "total": len(convs)}
 
 
@@ -678,7 +723,7 @@ async def ws_term(req):
         rows, cols = clamp(hello.get("rows"), 5, 500, 24), clamp(hello.get("cols"), 10, 1000, 80)
         await ensure_setup(app, lambda text: ws.send_json({"type": "status", "text": text}))
         name, conv = await ensure_agent(app, req.query.get("conv", ""), rows, cols)
-        await ensure_preview(app)
+        await ensure_services(app)
         dr, dw = await open_daemon()
         dw.write(mrx.jpack(mrx.T_REQ, {"op": "attach", "name": name, "rows": rows, "cols": cols}))
         _, data = await mrx.read_frame(dr)
@@ -748,8 +793,16 @@ async def ws_term(req):
 # /proxy/<port>/...: a byte splice to a port that one of copilot's sessions listens on.
 # Only the request line and a few headers are touched; bodies, chunked encoding and
 # WebSocket upgrades pass through untouched.
+#
+# The server sees a request as if the browser had come to it directly: Host is
+# 127.0.0.1:<port>, and Origin (when the browser sends one) http://127.0.0.1:<port>. Local
+# servers check those against DNS rebinding and cross-site requests (tkt, Vite, Jupyter...),
+# and copilot's public name is never known in advance. Copilot does those checks itself
+# first: a request needs its cookie, and one carrying a foreign Origin is refused. The
+# original host goes along as X-Forwarded-Host, the path prefix as X-Forwarded-Prefix.
 # ---------------------------------------------------------------------------
 HOP_HEADERS = {"connection", "keep-alive", "proxy-connection", "te", "trailer", "upgrade"}
+REPLACED_HEADERS = {"host", "origin", "x-forwarded-host", "x-forwarded-prefix"}
 
 
 async def pipe(reader, writer):
@@ -785,6 +838,10 @@ def _rewrite_location(value, port):
 
 
 def _response_head(head, port):
+    """Location points back into /proxy/<port>/. A page that refuses to be framed at all
+    (X-Frame-Options: DENY, CSP frame-ancestors 'none', as tkt's does) may still be framed by its
+    own origin, which behind the proxy is copilot's: that is how the right pane shows it. Other
+    sites still can't frame it."""
     lines = head.decode("latin-1").split("\r\n")
     switching = lines[0].split(" ")[1:2] == ["101"]
     out = [lines[0]]
@@ -792,10 +849,16 @@ def _response_head(head, port):
         if not line:
             continue
         k, _, v = line.partition(":")
-        kl = k.strip().lower()
+        kl, v = k.strip().lower(), v.strip()
         if not switching and kl in ("connection", "keep-alive"):
             continue
-        out.append(f"{k}: {_rewrite_location(v.strip(), port)}" if kl == "location" else line)
+        if kl == "location":
+            line = f"{k}: {_rewrite_location(v, port)}"
+        elif kl == "x-frame-options" and v.lower() == "deny":
+            line = f"{k}: SAMEORIGIN"
+        elif kl == "content-security-policy":
+            line = f"{k}: " + re.sub(r"(frame-ancestors\s+)'none'", r"\1'self'", v, flags=re.I)
+        out.append(line)
     if not switching:
         out.append("Connection: close")
     return ("\r\n".join(out) + "\r\n\r\n").encode("latin-1")
@@ -812,18 +875,25 @@ async def proxy(req):
     target = FLEET.target(port)
     if not target:
         return req.respond(404, f"port {port} isn't served by any copilot app session")
+    if not same_origin(req):
+        return req.respond(403, "cross-origin request refused")
     upgrade = "upgrade" in req.headers.get("connection", "").lower() and "upgrade" in req.headers
-    lines = [f"{req.method} {m.group(2)}{query} HTTP/1.1"]
+    host = f"[{target['host']}]:{port}" if ":" in target["host"] else f"{target['host']}:{port}"
+    lines = [f"{req.method} {m.group(2)}{query} HTTP/1.1", f"Host: {host}"]
     for k, v in req.header_items:
         kl = k.lower()
-        if kl in HOP_HEADERS:
+        if kl in HOP_HEADERS or kl in REPLACED_HEADERS:
             continue
         if kl == "cookie":
             v = _strip_our_cookie(v)            # the app never sees copilot's token
             if not v:
                 continue
         lines.append(f"{k}: {v}")
+    if "origin" in req.headers:
+        lines.append(f"Origin: http://{host}")
     lines += [f"Upgrade: {req.headers['upgrade']}", "Connection: Upgrade"] if upgrade else ["Connection: close"]
+    if "host" in req.headers:
+        lines.append(f"X-Forwarded-Host: {req.headers['host']}")
     lines.append(f"X-Forwarded-Prefix: /proxy/{port}")
     try:
         ur, uw = await asyncio.wait_for(asyncio.open_connection(target["host"], port), 5)

@@ -11,9 +11,9 @@
 //    it must know the prefix up front: the plugin picks a free port (or $PORT), sets
 //    base = /proxy/<port>/, and puts the prefix back on requests that arrive without it
 //    (HTTP and the HMR WebSocket). The page then works both through copilot and directly.
-// 2. Host check. Behind copilot (and a Cloudflare tunnel) the Host header is copilot's public
-//    hostname, which nobody knows in advance, so allowedHosts is opened. The server still
-//    binds to 127.0.0.1 only.
+// 2. Host check. Copilot sends Host: 127.0.0.1:<port> (the public name goes in
+//    X-Forwarded-Host), so Vite's own DNS-rebinding check stays on. The server binds to
+//    127.0.0.1 only.
 // 3. Feedback for Claude. Like the other apps' viewers, it writes .preview/status.json:
 //    every changed file is compiled right away, so syntax and import errors show up there
 //    even when no browser is open. .preview/server.json says where the server is running.
@@ -65,7 +65,7 @@ export default function copilot() {
       root = path.resolve(config.root || process.cwd());
       port = Number(process.env.PORT) || config.server?.port || (await freePort());
       base = `/proxy/${port}/`;
-      return { base, server: { host: "127.0.0.1", port, strictPort: true, allowedHosts: true } };
+      return { base, server: { host: "127.0.0.1", port, strictPort: true } };
     },
 
     configureServer(server) {

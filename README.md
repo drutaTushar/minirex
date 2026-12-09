@@ -92,7 +92,8 @@ ssh -L 7777:localhost:7777 box      # remote box: run copilot there, browse from
 ```
  browser ── HTTP / WebSocket ──► minirex copilot ── unix socket ──► minirex daemon ── PTY ──► claude
                                     │                                    │ (owns every process)
-                                    └── /proxy/<port>/ ── TCP ──► preview server, dev servers…
+                                    └── /proxy/<port>/ ── TCP ──► the app's services (preview, code
+                                                                   browser, tkt), dev servers…
 ```
 
 Copilot is just another minirex client, like `minirex attach`, with a browser instead of a terminal. PTY bytes go to xterm.js untouched (binary WebSocket frames; JSON control in text frames), so xterm.js is still the only terminal emulator in the path. It needs no multiplexing from minirex: it runs next to the daemon, asks it which ports each session's processes listen on (the `watch` op), and splices bytes to them. HTTP, WebSocket, SSE: it doesn't care which.
@@ -102,6 +103,7 @@ Copilot is just another minirex client, like `minirex attach`, with a browser in
 ```sh
 minirex app add ~/work/orders/copilot --name orders   # one app (default name: the directory's)
 minirex app add ~/work/minirex/apps                   # or a directory of apps
+minirex app add ~/repos/shop --code                   # or a whole repository: a code app (below)
 minirex app ls                                        # minirex app rm orders
 ```
 
@@ -126,10 +128,17 @@ minirex/vite-copilot.mjs      Vite plugin: base path /proxy/<port>/, free port, 
 
 A file-based app says `"preview": ["minirex", "preview"]`; copilot runs that with its own minirex, installed or not, and the viewer loads the kit from `kit/kit.js`. A Vite app copies the plugin: `cp "$(minirex assets)/vite-copilot.mjs" .`.
 
-`app.json` names the agent (`claude`), an optional preview command and the artifact files, plus optionally `setup` (run once before Claude starts, e.g. `npm install` unless `node_modules` exists) and `empty` (what the right pane says before anything listens). Opening an app:
+`app.json` names the agent (`claude`), an optional preview command and the artifact files, plus optionally `services` (more servers, each a named tab: `[{"name": "tickets", "run": ["bin/tkt", "serve"], "if": "bin/tkt"}]`, where `if` means "only when this path exists"), `setup` (run once before Claude starts, e.g. `npm install` unless `node_modules` exists) and `empty` (what the right pane says before anything listens). Opening an app:
 
 1. attaches to the app's running Claude session, or starts one with `claude --session-id <uuid>`. The browser only ever gets Claude, never a shell, and copilot only attaches to sessions it started itself;
-2. starts the app's preview server, if it has one, as its own minirex session, on a port the OS picks (`PORT=0`); minirex's port discovery finds it and the right pane shows it. Servers Claude starts itself (a Vite dev server, say) show up the same way, as extra tabs.
+2. starts the app's services (the preview, then each of `services`) that aren't running, each as its own minirex session on a port the OS picks (`PORT=0`); minirex's port discovery finds them and the right pane shows them as tabs named after them. Servers Claude starts itself (a Vite dev server, say) show up the same way, as tabs named by port.
+
+**Code apps.** `minirex app add REPO --code` turns a repository into an app without adding a file to it: Claude runs in the repository (with its own `CLAUDE.md`, skills and settings), and the right pane shows
+
+- **code**: `minirex code`, a read-only code browser (Monaco, the editor inside VS Code, from a CDN). It has a file tree, the changes since the last commit with a diff against `HEAD`, search (`git grep`), and *Follow edits*, which opens each file as it changes on disk, as a diff. **Copy path:lines** (or Ctrl+Alt+C) copies `src/app.py:40-52` for the selected lines, to paste into Claude's prompt. It shows only what git doesn't ignore (so no `.env`), never leaves the repository, and has no write API;
+- **tickets**, when the repository has [tkt](https://github.com/drutaTushar/tkt) (`bin/tkt`, or `tkt` on PATH and a `.tickets` directory): tkt's own board, from `tkt serve`. Claude's sessions get `TKT_ACTOR=claude-<conversation>`, so ticket changes say which conversation made them.
+
+A code app is defined in minirex itself (`code_app()` in `minirex/apps.py`), so upgrading minirex updates every repository's copy. Only repositories you add show up; there is no default. `minirex code [DIR]` also runs on its own, outside copilot.
 
 **Apps with their own tools.** An app can ship an MCP server in its `.mcp.json`. Claude Code starts it as a child process and talks to it over stdio; the app decides what the tools are and explains them in its `CLAUDE.md`. In `apps/picker` that one Node process also runs the page (Vite), so the browser and Claude share state: the page talks to it over Vite's WebSocket, Claude through tools like `get_picked_items`. Copilot and minirex know nothing about the tools; minirex just sees a child of `claude` listening on a port.
 
@@ -139,7 +148,9 @@ A file-based app says `"preview": ["minirex", "preview"]`; copilot runs that wit
 
 **Closing the loop.** The viewers report whether each file rendered to `.preview/status.json`, with warnings (a slide that overflows, a chart field that isn't in the data) and context (the slide you're on, where you paused the animation, so "this slide" and "here" mean something). Each app's `CLAUDE.md` tells Claude to check it after an edit and fix what's wrong. The Vite plugin does the same for compile errors, without needing a browser. The Excalidraw canvas is editable: your edits are saved back to the file (Claude's instructions say to re-read before editing), and if Claude changes the file while you have unsaved edits you get to choose whose version wins.
 
-**Security.** The copilot port can type into Claude, so: it listens on 127.0.0.1 by default; a token (from `~/.minirex/copilot.token`) is required, then kept in an HttpOnly cookie; WebSockets must come from copilot's own origin; the proxy only reaches ports that copilot's sessions listen on, never the `claude` process's own sockets, and strips copilot's cookie. Proxied apps are same-origin with copilot, so only run previews you trust.
+**Security.** The copilot port can type into Claude, so: it listens on 127.0.0.1 by default; a token (from `~/.minirex/copilot.token`) is required, then kept in an HttpOnly cookie; WebSockets, and proxied requests that carry an `Origin`, must come from copilot's own origin; the proxy only reaches ports that copilot's sessions listen on, never the `claude` process's own sockets, and strips copilot's cookie. Proxied apps are same-origin with copilot, so only run previews you trust.
+
+**What a proxied server sees.** The request as if the browser had come to it directly: `Host: 127.0.0.1:<port>`, and `Origin: http://127.0.0.1:<port>` when the browser sent one, so local servers' own DNS-rebinding and cross-site checks (tkt's, Vite's) pass without flags. The public host goes in `X-Forwarded-Host`, the path prefix in `X-Forwarded-Prefix`. Responses: a `Location` pointing at the server comes back under `/proxy/<port>/`, and a page that refuses all framing (`X-Frame-Options: DENY`, `frame-ancestors 'none'`, as tkt's does) is allowed to be framed by its own origin, which behind the proxy is copilot's: that's how the right pane can show it. Other sites still can't frame it.
 
 **Limits.** Port discovery reads `/proc`, so Linux only. Viewers must use relative URLs (they're served under `/proxy/<port>/`); apps with absolute asset paths need a base-path setting, like `vite-copilot.mjs` does for Vite. The Vite apps need Node.js; copilot runs their `npm install` the first time you open them. Two browsers on one conversation share it like two `minirex attach` clients (latest active drives the size; both answer terminal queries). Copilot needs daemon 0.2+; it tells you if an older one is running, and `minirex daemon --restart` replaces it.
 
@@ -148,8 +159,9 @@ A file-based app says `"preview": ["minirex", "preview"]`; copilot runs that wit
 ```
 minirex/core.py            the daemon, the client and the `minirex` command
 minirex/copilot.py         minirex copilot (web/copilot.html is its page)
-minirex/apps.py            the app list: minirex app add|rm|ls
+minirex/apps.py            the app list: minirex app add|rm|ls, and what a code app is
 minirex/preview_server.py  minirex preview, with viewer-kit/ and vite-copilot.mjs for apps
+minirex/codeview.py        minirex code: the read-only code browser (web/code.html is its page)
 apps/                      example apps (not part of the installed package)
 docs/copilot-apps.md       how to build a copilot app in another project
 ```
@@ -161,9 +173,10 @@ The tests run the checkout's code, with an isolated daemon and home directory.
 ```sh
 pip install pyte
 python3 tests/test_minirex.py      # 17 end-to-end checks, using a PTY + pyte as a fake terminal
-python3 tests/test_copilot.py      # 29 checks: auth, WebSocket relay, port discovery, proxy, conversations
+python3 tests/test_copilot.py      # 30 checks: auth, WebSocket relay, port discovery, proxy, conversations
 python3 tests/test_apps.py         # 22 checks: preview server, first-run setup, Vite behind the proxy, the picker's MCP round trip
 python3 tests/test_cli.py          # 29 checks: the minirex command, app list, daemon restart; installs the package with uv into temp dirs
+python3 tests/test_code.py         # 34 checks: minirex code (git, ignore rules, confinement), --code apps, services, Host/Origin/framing
 ```
 
 `tests/fake_anthropic.py` is a tiny stand-in for the Messages API, used to run Claude Code's TUI offline under minirex while recording its streams.

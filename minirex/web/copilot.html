@@ -108,7 +108,7 @@
     </section>
     <div id="divider" title="Drag to resize"></div>
     <section id="right">
-      <iframe id="preview" hidden></iframe>
+      <iframe id="preview" allow="clipboard-read; clipboard-write" hidden></iframe>
       <div id="preview-empty">Starting the preview…</div>
     </section>
   </main>
@@ -140,7 +140,7 @@ const convTitle = (c) => c.title || (c.live ? "New conversation" : "(untitled)")
 async function home() {
   $("home").hidden = false;
   const apps = await api("/api/apps");
-  if (!apps.length) { $("cards").innerHTML = '<p class="muted">No apps found. Add a directory with an app.json under apps/.</p>'; return; }
+  if (!apps.length) { $("cards").innerHTML = '<p class="muted">No apps yet. Add one with <code>minirex app add PATH</code>, or a repository with <code>minirex app add PATH --code</code>.</p>'; return; }
   $("cards").innerHTML = apps.map((a) => `
     <div class="card">
       <h2>${esc(a.title)}</h2>
@@ -301,7 +301,7 @@ function studio(appName) {
   function drawPorts() {
     if (!ports.some((p) => p.port === selected)) select(ports.length ? ports[0].port : null);
     $("port-tabs").innerHTML = ports.length > 1 ? ports.map((p) => `
-      <button class="ptab ${p.port === selected ? "on" : ""}" data-port="${p.port}" title="${esc(p.cmd)}">${p.role === "preview" ? "preview" : ":" + p.port}</button>`).join("") : "";
+      <button class="ptab ${p.port === selected ? "on" : ""}" data-port="${p.port}" title="${esc(p.cmd)}">${p.name ? esc(p.name) : ":" + p.port}</button>`).join("") : "";
   }
   $("port-tabs").onclick = (e) => { const b = e.target.closest("[data-port]"); if (b) { select(+b.dataset.port); drawPorts(); } };
   function select(port) {

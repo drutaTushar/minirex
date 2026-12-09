@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>code</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<!-- minirex code: a read-only code browser (served by `minirex code`, see codeview.py).
+     Every URL is relative: copilot serves this page under /proxy/<port>/. -->
+<style>
+  :root { --bg: #0d1117; --panel: #161b22; --line: #30363d; --ink: #e6edf3; --muted: #8b949e; --accent: #58a6ff;
+          --hover: #1c2128; --cur: #1f6feb33; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
+               font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  button, input { font: inherit; color: inherit; }
+  [hidden] { display: none !important; }
+  #app { display: flex; height: 100%; }
+
+  #side { width: var(--side, 280px); min-width: 160px; max-width: 60vw; display: flex; flex-direction: column;
+          background: var(--panel); border-right: 1px solid var(--line); }
+  #repo { padding: 8px 10px 4px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #repo .muted { font-weight: 400; }
+  .muted { color: var(--muted); }
+  #tabs { display: flex; gap: 2px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+  #tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 4px 8px; cursor: pointer; color: var(--muted); }
+  #tabs button.on { color: var(--ink); border-bottom-color: var(--accent); }
+  .count { font-size: 11px; background: #30363d; border-radius: 9px; padding: 0 6px; margin-left: 2px; }
+  .count:empty { display: none; }
+  #side section { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .field { margin: 8px; padding: 4px 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; outline: none; width: calc(100% - 16px); }
+  .field:focus { border-color: var(--accent); }
+  #search-form { display: flex; gap: 4px; align-items: center; padding-right: 8px; }
+  #search-form .field { flex: 1; margin-right: 0; width: auto; }
+  .tog { background: none; border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; cursor: pointer; color: var(--muted); font-family: ui-monospace, monospace; font-size: 12px; }
+  .tog.on { color: var(--ink); border-color: var(--accent); background: #1f6feb33; }
+  .list { flex: 1; overflow: auto; padding-bottom: 20px; }
+  .row { display: flex; align-items: center; gap: 4px; padding: 1px 8px 1px calc(8px + var(--d, 0) * 14px); cursor: pointer; white-space: nowrap; }
+  .row:hover { background: var(--hover); }
+  .row.cur { background: var(--cur); }
+  .row .tw { width: 12px; flex: none; color: var(--muted); font-size: 10px; }
+  .row .nm { overflow: hidden; text-overflow: ellipsis; }
+  .row .dir { color: var(--muted); overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+  .row .st, #badge { margin-left: auto; font: 600 11px ui-monospace, monospace; flex: none; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: #d29922; margin-left: auto; flex: none; }
+  .st-M { color: #d29922; } .st-A, .st-\? { color: #3fb950; } .st-D { color: #f85149; } .st-R { color: #58a6ff; } .st-U { color: #db61a2; }
+  .note { padding: 10px; color: var(--muted); }
+  .sfile { padding: 6px 8px 2px; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  .hit { font: 12px/1.6 ui-monospace, "JetBrains Mono", Menlo, monospace; padding-left: 16px; }
+  .hit .ln { color: var(--muted); min-width: 34px; text-align: right; flex: none; }
+  .hit .tx { overflow: hidden; text-overflow: ellipsis; }
+  mark { background: #bb800966; color: inherit; border-radius: 2px; }
+
+  #grip { width: 4px; cursor: col-resize; flex: none; margin-left: -2px; z-index: 2; }
+  #grip:hover, #grip.drag { background: var(--accent); }
+  #main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #bar { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--panel); flex: none; }
+  #crumb { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; font-family: ui-monospace, monospace; font-size: 12px; }
+  #crumb b { color: var(--ink); }
+  #badge { margin-left: 0; }
+  .spacer { flex: 1; }
+  .tbtn, .icon { background: #21262d; border: 1px solid var(--line); border-radius: 6px; padding: 2px 10px; cursor: pointer; white-space: nowrap; }
+  .tbtn:disabled { opacity: .4; cursor: default; }
+  .tbtn.on { border-color: var(--accent); color: var(--accent); }
+  .icon { padding: 2px 8px; color: var(--muted); }
+  #view { flex: 1; position: relative; min-height: 0; }
+  #editor, #diff, #msg { position: absolute; inset: 0; }
+  #msg { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; padding: 30px; text-align: center; color: var(--muted); overflow: auto; }
+  #msg img { max-width: 100%; max-height: 80%; background: repeating-conic-gradient(#222 0 25%, #2a2a2a 0 50%) 0 0 / 16px 16px; }
+  .hl-line { background: #bb800926; }
+  .hl-gutter { border-left: 3px solid #d29922; }
+  #toast { position: fixed; right: 14px; bottom: 14px; background: #238636; color: #fff; padding: 6px 12px; border-radius: 6px; box-shadow: 0 4px 16px #0008; z-index: 30; max-width: 80vw; overflow-wrap: anywhere; }
+  #toast.bad { background: #8e1519; }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <div id="repo"><span id="repo-name">…</span> <span id="repo-ref" class="muted"></span></div>
+    <nav id="tabs">
+      <button data-tab="files" class="on">Files</button>
+      <button data-tab="changes">Changes<span id="nchanges" class="count"></span></button>
+      <button data-tab="search">Search</button>
+    </nav>
+    <section id="pane-files">
+      <input id="filter" class="field" placeholder="Go to file… (Ctrl+P)" spellcheck="false" autocomplete="off">
+      <div id="tree" class="list"><div class="note">Loading…</div></div>
+    </section>
+    <section id="pane-changes" hidden><div id="changes" class="list"></div></section>
+    <section id="pane-search" hidden>
+      <form id="search-form">
+        <input id="q" class="field" placeholder="Search the code" spellcheck="false" autocomplete="off">
+        <button type="button" id="case" class="tog" title="Match case">Aa</button>
+        <button type="button" id="regex" class="tog" title="Regular expression">.*</button>
+      </form>
+      <div id="results" class="list"></div>
+    </section>
+  </aside>
+  <div id="grip" title="Drag to resize"></div>
+  <main id="main">
+    <header id="bar">
+      <button id="toggle-side" class="icon" title="Show or hide the file list">☰</button>
+      <span id="crumb" class="muted"></span><span id="badge"></span>
+      <span class="spacer"></span>
+      <button id="btn-diff" class="tbtn" disabled title="Compare with the last commit (HEAD)">Diff</button>
+      <button id="btn-copy" class="tbtn" disabled title="Copy path:lines of the selection, to paste into Claude's prompt (Ctrl+Alt+C)">Copy path:lines</button>
+      <button id="btn-follow" class="tbtn" title="Open each file as it changes on disk (when Claude edits it), showing the diff">Follow edits</button>
+    </header>
+    <div id="view">
+      <div id="editor" hidden></div>
+      <div id="diff" hidden></div>
+      <div id="msg">Loading the editor…</div>
+    </div>
+  </main>
+</div>
+<div id="toast" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.58.0/min/vs/loader.js"></script>
+<script>
+const MONACO = "https://cdn.jsdelivr.net/npm/monaco-editor@0.58.0/min/vs";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const qs = (o) => new URLSearchParams(o).toString();
+const encPath = (p) => encodeURIComponent(p).replace(/%2F/g, "/");
+const base = (p) => p.slice(p.lastIndexOf("/") + 1);
+const dirOf = (p) => p.slice(0, p.lastIndexOf("/") + 1);
+const store = (k, v) => { try { localStorage.setItem("code." + k, v); } catch {} };
+const load = (k) => { try { return localStorage.getItem("code." + k); } catch { return null; } };
+
+async function api(path) {
+  const r = await fetch(path, { cache: "no-store" });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error || r.statusText), { status: r.status });
+  return j;
+}
+
+const S = {
+  files: [], fileSet: new Set(), tree: null,
+  changes: new Map(),                 // path -> {status, mtime}
+  open: null,                         // {path, data}: the file on screen
+  mode: "file",                       // "file" | "diff"
+  expanded: new Set(), views: new Map(),
+  follow: load("follow") === "1", polled: false,
+  search: { case: false, re: false },
+};
+let monaco = null, editor = null, diffEditor = null, decos = null;
+
+/* ------------------------------------------------------------------ monaco */
+const monacoReady = new Promise((resolve, reject) => {
+  require.config({ paths: { vs: MONACO } });
+  require(["vs/editor/editor.main"], () => resolve(window.monaco), reject);
+}).then((m) => {
+  monaco = m;
+  quietLanguages(m);
+  m.editor.defineTheme("mrx", { base: "vs-dark", inherit: true, rules: [],
+    colors: { "editor.background": "#0d1117", "editorGutter.background": "#0d1117", "minimap.background": "#0d1117",
+              "editorStickyScroll.background": "#0d1117" } });
+  editor = m.editor.create($("editor"), { ...editorOptions(), model: null });
+  addCopyAction(editor);
+  if (!S.open) message("Pick a file on the left.");
+  return m;
+}, () => { message(`Couldn't load the editor from ${esc(MONACO)}. Is this browser offline?`); throw new Error("no monaco"); });
+
+function editorOptions() {
+  return { readOnly: true, domReadOnly: true, automaticLayout: true, theme: "mrx", fontSize: 13,
+           scrollBeyondLastLine: false, minimap: { enabled: true, renderCharacters: false },
+           stickyScroll: { enabled: true }, renderWhitespace: "selection", mouseWheelZoom: true,
+           unicodeHighlight: { ambiguousCharacters: false } };
+}
+
+// Reading files one at a time: no project, so type checking and IntelliSense only add noise
+// (and the TypeScript worker is 7 MB). Highlighting comes from Monaco's tokenizers.
+function quietLanguages(m) {
+  const off = { completionItems: false, hovers: false, documentSymbols: false, definitions: false, references: false,
+                documentHighlights: false, rename: false, diagnostics: false, documentRangeFormattingEdits: false,
+                signatureHelp: false, onTypeFormattingEdits: false, codeActions: false, inlayHints: false };
+  const ts = m.typescript || m.languages.typescript;
+  for (const d of [ts?.typescriptDefaults, ts?.javascriptDefaults]) {
+    try { d.setDiagnosticsOptions({ noSemanticValidation: true, noSyntaxValidation: true, noSuggestionDiagnostics: true }); } catch {}
+    try { d.setModeConfiguration(off); } catch {}
+  }
+  const css = m.css || m.languages.css;
+  for (const d of [css?.cssDefaults, css?.scssDefaults, css?.lessDefaults]) { try { d.setOptions({ validate: false }); } catch {} }
+  const json = m.json || m.languages.json;
+  try { json.jsonDefaults.setDiagnosticsOptions({ validate: false }); } catch {}
+}
+
+function model(path, text, scheme = "file") {
+  const uri = monaco.Uri.from({ scheme, path: "/" + path });
+  let m = monaco.editor.getModel(uri);
+  if (m) { if (m.getValue() !== text) m.setValue(text); }
+  else m = monaco.editor.createModel(text, undefined, uri);   // the language comes from the file name
+  const all = monaco.editor.getModels();
+  if (all.length > 24) {
+    const dm = diffEditor && diffEditor.getModel();
+    const keep = new Set([m, editor.getModel(), dm && dm.original, dm && dm.modified]);
+    for (const x of all.slice(0, all.length - 24)) if (!keep.has(x)) x.dispose();
+  }
+  return m;
+}
+
+function ensureDiffEditor() {
+  if (diffEditor) return diffEditor;
+  diffEditor = monaco.editor.createDiffEditor($("diff"), { ...editorOptions(), originalEditable: false,
+    renderSideBySide: true, useInlineViewWhenSpaceIsLimited: true, renderSideBySideInlineBreakpoint: 900,
+    hideUnchangedRegions: { enabled: true }, ignoreTrimWhitespace: false });
+  addCopyAction(diffEditor.getModifiedEditor());
+  return diffEditor;
+}
+
+function addCopyAction(ed) {
+  ed.addAction({ id: "mrx.copy-path-lines", label: "Copy path:lines", contextMenuGroupId: "9_cutcopypaste",
+                 contextMenuOrder: 9, keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyMod.Alt | monaco.KeyCode.KeyC],
+                 run: () => copyRef() });
+}
+
+function activeEditor() { return S.mode === "diff" && diffEditor ? diffEditor.getModifiedEditor() : editor; }
+
+/* ------------------------------------------------------------------ views */
+function message(html) {
+  $("editor").hidden = $("diff").hidden = true;
+  $("msg").hidden = false;
+  $("msg").innerHTML = html;
+}
+
+function saveView() {
+  if (S.open && editor && S.mode === "file" && !$("editor").hidden) S.views.set(S.open.path, editor.saveViewState());
+}
+
+async function openFile(path, opts = {}) {
+  saveView();
+  let data;
+  try {
+    data = await api("api/file?" + qs({ path }));
+  } catch (e) {
+    if (S.changes.get(path)?.status !== "D") { S.open = null; drawBar(); message(`Can't open ${esc(path)}: ${esc(e.message)}`); return; }
+    data = { path, deleted: true };
+  }
+  S.open = { path, data };
+  setHash(path, opts.line, opts.end);
+  revealInTree(path);
+  drawBar();
+  if (data.text === undefined && !data.deleted) return showOther(data);
+  await monacoReady;
+  const diff = opts.mode ? opts.mode === "diff" : S.mode === "diff";
+  if ((diff || data.deleted) && canDiff(path)) return showDiff(opts);
+  showText(opts);
+}
+
+function showText({ line, end, keep } = {}) {
+  const { path, data } = S.open;
+  S.mode = "file";
+  const m = model(path, data.text);
+  if (editor.getModel() !== m) editor.setModel(m);
+  $("msg").hidden = $("diff").hidden = true;
+  $("editor").hidden = false;
+  if (line) highlight(editor, line, end || line);
+  else if (!keep) { const v = S.views.get(path); v ? editor.restoreViewState(v) : editor.setScrollTop(0); decos?.clear(); }
+  drawBar();
+}
+
+async function showDiff({ line, end, keep } = {}) {
+  const { path, data } = S.open;
+  let head;
+  try { head = await api("api/head?" + qs({ path })); } catch { head = { text: "" }; }   // a new file: diff against nothing
+  if (head.text === undefined) { S.mode = "file"; return showOther(head); }
+  if (S.open?.path !== path) return;
+  S.mode = "diff";
+  const de = ensureDiffEditor();
+  const original = model(path, head.text, "head"), modified = model(path, data.deleted ? "" : data.text);
+  const cur = de.getModel();
+  if (!cur || cur.original !== original || cur.modified !== modified) de.setModel({ original, modified });
+  $("msg").hidden = $("editor").hidden = true;
+  $("diff").hidden = false;
+  const ed = de.getModifiedEditor();
+  if (line) highlight(ed, line, end || line);
+  else if (!keep) {
+    const once = de.onDidUpdateDiff(() => {
+      once.dispose();
+      const c = de.getLineChanges() || [];
+      if (c.length) ed.revealLineInCenter(Math.max(1, c[0].modifiedStartLineNumber || c[0].modifiedEndLineNumber || 1));
+    });
+  }
+  drawBar();
+}
+
+function showOther(data) {
+  S.mode = "file";
+  const size = data.size > 1048576 ? (data.size / 1048576).toFixed(1) + " MB" : Math.ceil((data.size || 0) / 1024) + " KB";
+  if (data.image) message(`<img src="raw/${esc(encPath(data.path))}" alt=""><span>${esc(data.path)} · ${size}</span>`);
+  else if (data.too_large) message(`Too large to show here (${size}).`);
+  else message(`Binary file · ${size}`);
+  drawBar();
+}
+
+function highlight(ed, a, b) {
+  const m = ed.getModel();
+  if (!m) return;
+  a = Math.min(Math.max(1, a), m.getLineCount()); b = Math.min(Math.max(a, b), m.getLineCount());
+  decos?.clear();
+  decos = ed.createDecorationsCollection([{ range: new monaco.Range(a, 1, b, 1),
+    options: { isWholeLine: true, className: "hl-line", linesDecorationsClassName: "hl-gutter" } }]);
+  ed.setSelection(new monaco.Selection(a, 1, b, m.getLineMaxColumn(b)));
+  ed.revealLinesInCenter(a, b);
+}
+
+// A file changed on disk: reload it in place, keeping the scroll position.
+async function refreshOpen() {
+  const { path } = S.open;
+  let data;
+  try { data = await api("api/file?" + qs({ path })); } catch { data = { path, deleted: true }; }
+  if (S.open?.path !== path) return;
+  S.open.data = data;
+  if (data.text === undefined && !data.deleted) return showOther(data);
+  if (!monaco) return;
+  const ed = activeEditor(), v = ed.saveViewState();
+  if (S.mode === "diff" || data.deleted) await showDiff({ keep: true }); else showText({ keep: true });
+  activeEditor().restoreViewState(v);
+}
+
+/* ------------------------------------------------------------------ copy path:lines */
+function lineRef() {
+  if (!S.open) return null;
+  const ed = editor && !$("msg").hidden ? null : activeEditor();
+  const sel = ed && ed.getSelection();
+  if (!sel) return S.open.path;
+  let a = sel.startLineNumber, b = sel.endLineNumber;
+  if (b > a && sel.endColumn === 1) b--;          // a selection ending at the start of a line stops before it
+  return `${S.open.path}:${a === b ? a : a + "-" + b}`;
+}
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  const ta = document.createElement("textarea");      // plain-HTTP pages have no clipboard API
+  ta.value = text; ta.style.cssText = "position:fixed;opacity:0";
+  document.body.appendChild(ta); ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch {}
+  ta.remove();
+  return ok;
+}
+
+async function copyRef() {
+  const ref = lineRef();
+  if (!ref) return;
+  const ok = await copyText(ref);
+  toast(ok ? `Copied ${ref}` : `Couldn't copy. Select it: ${ref}`, !ok);
+  activeEditor()?.focus();
+}
+
+let toastTimer = null;
+function toast(text, bad) {
+  $("toast").textContent = text; $("toast").className = bad ? "bad" : ""; $("toast").hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { $("toast").hidden = true; }, bad ? 6000 : 1800);
+}
+
+/* ------------------------------------------------------------------ bar */
+function canDiff(path) { const c = S.changes.get(path); return !!c && c.status !== "?"; }
+
+function drawBar() {
+  const p = S.open && S.open.path;
+  $("crumb").innerHTML = p ? `<bdi>${esc(dirOf(p))}<b>${esc(base(p))}</b></bdi>` : "";
+  const c = p && S.changes.get(p);
+  $("badge").textContent = c ? c.status : ""; $("badge").className = c ? "st-" + c.status : "";
+  const text = p && (S.open.data.text !== undefined || S.open.data.deleted);
+  $("btn-diff").disabled = !(text && canDiff(p));
+  $("btn-diff").classList.toggle("on", S.mode === "diff" && !!text);
+  $("btn-copy").disabled = !p;
+  $("btn-follow").classList.toggle("on", S.follow);
+}
+
+$("btn-diff").onclick = () => {
+  if (!S.open) return;
+  saveView();
+  if (S.mode === "diff") { S.mode = "file"; showText(); } else showDiff();
+};
+$("btn-copy").onclick = copyRef;
+$("btn-follow").onclick = () => { S.follow = !S.follow; store("follow", S.follow ? "1" : "0"); drawBar(); toast(S.follow ? "Following edits: files open as they change" : "Not following edits"); };
+
+/* ------------------------------------------------------------------ hash: #path:12-20 */
+function setHash(path, a, b) {
+  const ref = encPath(path) + (a ? ":" + a + (b && b !== a ? "-" + b : "") : "");
+  history.replaceState(null, "", "#" + ref);
+}
+function parseHash() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (!h) return null;
+  const m = h.match(/^(.*?):(\d+)(?:-(\d+))?$/);
+  return m ? { path: m[1], line: +m[2], end: m[3] ? +m[3] : +m[2] } : { path: h };
+}
+window.addEventListener("hashchange", () => { const r = parseHash(); if (r) openFile(r.path, r); });
+
+/* ------------------------------------------------------------------ files */
+function buildTree(files) {
+  const root = { path: "", dirs: new Map(), files: [] };
+  for (const f of files) {
+    let n = root;
+    const parts = f.split("/");
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (!n.dirs.has(parts[i])) n.dirs.set(parts[i], { name: parts[i], path: parts.slice(0, i + 1).join("/"), dirs: new Map(), files: [] });
+      n = n.dirs.get(parts[i]);
+    }
+    n.files.push(f);
+  }
+  return root;
+}
+
+const byName = (a, b) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true });
+
+function statusMark(path) { const c = S.changes.get(path); return c ? `<span class="st st-${esc(c.status)}">${esc(c.status)}</span>` : ""; }
+
+function fileRow(f, depth, label, extra = "") {
+  const cur = S.open && S.open.path === f ? " cur" : "";
+  return `<div class="row file${cur}" data-path="${esc(f)}" style="--d:${depth}" title="${esc(f)}"><span class="tw"></span>`
+    + `<span class="nm">${esc(label)}</span>${extra}${statusMark(f)}</div>`;
+}
+
+function drawTree() {
+  const filter = $("filter").value.trim().toLowerCase();
+  if (!S.files.length) { $("tree").innerHTML = '<div class="note">No files.</div>'; return; }
+  if (filter) {
+    const hits = S.files.filter((f) => f.toLowerCase().includes(filter));
+    hits.sort((a, b) => (base(b).toLowerCase().includes(filter) - base(a).toLowerCase().includes(filter)) || a.length - b.length);
+    $("tree").innerHTML = hits.slice(0, 200).map((f) => fileRow(f, 0, base(f), ` <span class="dir">${esc(dirOf(f))}</span>`)).join("")
+      || '<div class="note">No matching files.</div>';
+    return;
+  }
+  const changedDirs = new Set();
+  for (const p of S.changes.keys()) { let d = p; while (d.includes("/")) { d = d.slice(0, d.lastIndexOf("/")); changedDirs.add(d); } }
+  const render = (node, depth) => {
+    let h = "";
+    for (const d of [...node.dirs.values()].sort((a, b) => byName(a.name, b.name))) {
+      const open = S.expanded.has(d.path);
+      h += `<div class="row" data-dir="${esc(d.path)}" style="--d:${depth}"><span class="tw">${open ? "▾" : "▸"}</span>`
+        + `<span class="nm">${esc(d.name)}</span>${changedDirs.has(d.path) ? '<span class="dot"></span>' : ""}</div>`;
+      if (open) h += render(d, depth + 1);
+    }
+    for (const f of node.files.sort((a, b) => byName(base(a), base(b)))) h += fileRow(f, depth, base(f));
+    return h;
+  };
+  $("tree").innerHTML = render(S.tree, 0);
+}
+
+function revealInTree(path) {
+  let d = path;
+  while (d.includes("/")) { d = d.slice(0, d.lastIndexOf("/")); S.expanded.add(d); }
+  drawTree(); drawChanges();
+  const row = $("tree").querySelector(`[data-path="${CSS.escape(path)}"]`);
+  row && row.scrollIntoView({ block: "nearest" });
+}
+
+$("tree").onclick = (e) => {
+  const dir = e.target.closest("[data-dir]");
+  if (dir) { const p = dir.dataset.dir; S.expanded.has(p) ? S.expanded.delete(p) : S.expanded.add(p); drawTree(); return; }
+  const f = e.target.closest("[data-path]");
+  if (f) openFile(f.dataset.path);
+};
+$("filter").oninput = drawTree;
+$("filter").onkeydown = (e) => {
+  if (e.key === "Enter") { const first = $("tree").querySelector("[data-path]"); if (first) openFile(first.dataset.path); }
+  if (e.key === "Escape") { $("filter").value = ""; drawTree(); }
+};
+
+async function loadTree() {
+  const [meta, tree] = await Promise.all([api("api/meta"), api("api/tree")]);
+  $("repo-name").textContent = meta.name;
+  document.title = meta.name + " · code";
+  $("repo-ref").textContent = meta.git ? [meta.branch, meta.head].filter(Boolean).join(" · ") : "not a git repository";
+  S.files = tree.files; S.fileSet = new Set(tree.files); S.tree = buildTree(tree.files);
+  if (tree.truncated) $("repo-ref").textContent += ` · first ${tree.files.length} files`;
+  drawTree();
+}
+
+/* ------------------------------------------------------------------ changes */
+function drawChanges() {
+  const list = [...S.changes.entries()].sort((a, b) => (b[1].mtime || 0) - (a[1].mtime || 0));
+  $("nchanges").textContent = list.length || "";
+  $("changes").innerHTML = list.map(([p]) => fileRow(p, 0, base(p), ` <span class="dir">${esc(dirOf(p))}</span>`)).join("")
+    || '<div class="note">No changes since the last commit.</div>';
+}
+$("changes").onclick = (e) => { const f = e.target.closest("[data-path]"); if (f) openFile(f.dataset.path, { mode: canDiff(f.dataset.path) ? "diff" : "file" }); };
+
+async function poll() {
+  if (document.hidden) return;
+  let res;
+  try { res = await api("api/changes" + (S.open ? "?" + qs({ open: S.open.path }) : "")); } catch { return; }
+  const prev = S.changes;
+  S.changes = new Map(res.changes.map((c) => [c.path, c]));
+  const sameSet = prev.size === S.changes.size && [...S.changes.keys()].every((k) => prev.has(k));
+  let newest = null;
+  for (const c of res.changes) {
+    const p = prev.get(c.path);
+    if (c.mtime && (!p || p.mtime !== c.mtime) && (!newest || c.mtime > newest.mtime)) newest = c;
+  }
+  if (!sameSet) await loadTree().catch(() => {});        // files added, deleted or committed
+  if (!sameSet || newest) { drawTree(); drawChanges(); drawBar(); }
+  if (S.polled && S.follow && newest && newest.status !== "D" && newest.path !== S.open?.path) {
+    openFile(newest.path, { mode: canDiff(newest.path) ? "diff" : "file" });
+  } else if (res.open && S.open && res.open.path === S.open.path && (res.open.mtime ?? null) !== (S.open.data.mtime ?? null)) {
+    refreshOpen();
+  }
+  S.polled = true;
+}
+
+/* ------------------------------------------------------------------ search */
+function mark(text, q, kase, re) {
+  let rx = null;
+  try { rx = new RegExp(re ? q : q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), kase ? "g" : "gi"); } catch {}
+  if (!rx) return esc(text);
+  let out = "", last = 0, m, n = 0;
+  while ((m = rx.exec(text)) && n++ < 50) {
+    if (!m[0]) { rx.lastIndex++; continue; }
+    out += esc(text.slice(last, m.index)) + "<mark>" + esc(m[0]) + "</mark>";
+    last = m.index + m[0].length;
+  }
+  return out + esc(text.slice(last));
+}
+
+$("search-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const q = $("q").value;
+  if (!q) return;
+  $("results").innerHTML = '<div class="note">Searching…</div>';
+  let res;
+  try { res = await api("api/search?" + qs({ q, case: S.search.case ? 1 : 0, re: S.search.re ? 1 : 0 })); }
+  catch (err) { $("results").innerHTML = `<div class="note">${esc(err.message)}</div>`; return; }
+  if (res.error) { $("results").innerHTML = `<div class="note">${esc(res.error)}</div>`; return; }
+  let h = `<div class="note">${res.truncated ? "First " : ""}${res.results.length} result${res.results.length === 1 ? "" : "s"}</div>`, last = null;
+  for (const r of res.results) {
+    if (r.path !== last) { h += `<div class="sfile" data-path="${esc(r.path)}" data-line="1">${esc(r.path)}</div>`; last = r.path; }
+    h += `<div class="row hit" data-path="${esc(r.path)}" data-line="${r.line}"><span class="ln">${r.line}</span>`
+      + `<span class="tx">${mark(r.text.trimStart(), q, S.search.case, S.search.re)}</span></div>`;
+  }
+  $("results").innerHTML = h;
+};
+$("results").onclick = (e) => {
+  const r = e.target.closest("[data-path]");
+  if (r) openFile(r.dataset.path, { line: +r.dataset.line, end: +r.dataset.line, mode: "file" });
+};
+for (const k of ["case", "regex"]) {
+  $(k).onclick = () => { const key = k === "case" ? "case" : "re"; S.search[key] = !S.search[key]; $(k).classList.toggle("on", S.search[key]); };
+}
+
+/* ------------------------------------------------------------------ layout */
+function tab(name) {
+  for (const b of document.querySelectorAll("#tabs button")) b.classList.toggle("on", b.dataset.tab === name);
+  for (const t of ["files", "changes", "search"]) $("pane-" + t).hidden = t !== name;
+  if (name === "files") $("filter").focus();
+  if (name === "search") { $("q").focus(); $("q").select(); }
+}
+$("tabs").onclick = (e) => { const b = e.target.closest("[data-tab]"); if (b) tab(b.dataset.tab); };
+document.addEventListener("keydown", (e) => {
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && !e.shiftKey && e.key.toLowerCase() === "p") { e.preventDefault(); $("side").hidden = false; tab("files"); }
+  if (mod && e.shiftKey && e.key.toLowerCase() === "f") { e.preventDefault(); $("side").hidden = false; tab("search"); }
+});
+
+const side = +load("side");
+if (side) document.documentElement.style.setProperty("--side", side + "px");
+if (load("hide-side") === "1") $("side").hidden = true;
+$("toggle-side").onclick = () => { $("side").hidden = !$("side").hidden; $("grip").hidden = $("side").hidden; store("hide-side", $("side").hidden ? "1" : "0"); };
+$("grip").hidden = $("side").hidden;
+$("grip").onpointerdown = (e) => {
+  $("grip").setPointerCapture(e.pointerId); $("grip").classList.add("drag");
+  $("grip").onpointermove = (ev) => document.documentElement.style.setProperty("--side", Math.max(160, ev.clientX) + "px");
+  $("grip").onpointerup = () => {
+    $("grip").onpointermove = $("grip").onpointerup = null; $("grip").classList.remove("drag");
+    store("side", Math.round($("side").getBoundingClientRect().width));
+  };
+};
+
+/* ------------------------------------------------------------------ start */
+(async () => {
+  drawBar();
+  try { await loadTree(); } catch (e) { $("tree").innerHTML = `<div class="note">${esc(e.message)}</div>`; }
+  await poll();
+  setInterval(poll, 2000);
+  const want = parseHash();
+  const readme = S.files.find((f) => /^readme(\.(md|rst|txt))?$/i.test(f));
+  if (want) openFile(want.path, want);
+  else if (readme) openFile(readme);
+})();
+</script>
+</body>
+</html>
