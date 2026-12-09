@@ -6,7 +6,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
 <!-- minirex code: a read-only code browser (served by `minirex code`, see codeview.py).
-     Every URL is relative: copilot serves this page under /proxy/<port>/. -->
+     Every URL is relative: copilot serves this page under /proxy/<port>/.
+     Libraries, all pinned, from jsDelivr: Monaco; markdown-it and DOMPurify when a Markdown
+     file is first shown rendered; Mermaid only for a file with a ```mermaid block. -->
 <style>
   :root { color-scheme: dark; --bg: #0d1117; --panel: #161b22; --line: #30363d; --ink: #e6edf3; --muted: #8b949e; --accent: #58a6ff;
           --hover: #1c2128; --cur: #1f6feb33; }
@@ -69,6 +71,38 @@
   #msg img { max-width: 100%; max-height: 80%; background: repeating-conic-gradient(#222 0 25%, #2a2a2a 0 50%) 0 0 / 16px 16px; }
   .hl-line { background: #bb800926; }
   .hl-gutter { border-left: 3px solid #d29922; }
+  /* rendered Markdown, in copilot's colours */
+  #md { position: absolute; inset: 0; overflow: auto; padding: 24px 32px 80px; }
+  .mdb { max-width: 920px; margin: 0 auto; font: 14px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; overflow-wrap: break-word; }
+  .mdb > :first-child { margin-top: 0; }
+  .mdb h1, .mdb h2, .mdb h3, .mdb h4, .mdb h5, .mdb h6 { margin: 24px 0 12px; font-weight: 600; line-height: 1.25; }
+  .mdb h1 { font-size: 1.9em; padding-bottom: .3em; border-bottom: 1px solid var(--line); }
+  .mdb h2 { font-size: 1.45em; padding-bottom: .3em; border-bottom: 1px solid var(--line); }
+  .mdb h3 { font-size: 1.2em; } .mdb h4 { font-size: 1em; } .mdb h5 { font-size: .9em; } .mdb h6 { font-size: .85em; color: var(--muted); }
+  .mdb p, .mdb ul, .mdb ol, .mdb blockquote, .mdb table, .mdb pre, .mdb details, .mdb .mmd { margin: 0 0 14px; }
+  .mdb ul, .mdb ol { padding-left: 2em; }
+  .mdb li + li, .mdb li > ul, .mdb li > ol { margin-top: .25em; }
+  .mdb li > ul, .mdb li > ol { margin-bottom: 0; }
+  .mdb a { color: var(--accent); text-decoration: none; }
+  .mdb a:hover { text-decoration: underline; }
+  .mdb code { font: 85%/1.45 ui-monospace, "JetBrains Mono", "Cascadia Code", "SF Mono", Menlo, Consolas, monospace; background: #6e768166; padding: .15em .35em; border-radius: 5px; }
+  .mdb pre { background: #161b22; border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; overflow: auto; }
+  .mdb pre code { background: none; padding: 0; font-size: 12.5px; white-space: pre; }
+  .mdb blockquote { padding: 0 1em; color: var(--muted); border-left: 3px solid var(--line); }
+  .mdb table { border-collapse: collapse; display: block; overflow: auto; max-width: 100%; }
+  .mdb th, .mdb td { border: 1px solid var(--line); padding: 5px 12px; }
+  .mdb th { font-weight: 600; background: #161b22; }
+  .mdb tr:nth-child(2n) td { background: #161b2280; }
+  .mdb hr { border: 0; border-top: 1px solid var(--line); margin: 24px 0; }
+  .mdb img { max-width: 100%; }
+  .mdb li.task { list-style: none; }
+  .mdb li.task > input, .mdb li.task > p > input { margin: 0 .45em 0 -1.4em; vertical-align: middle; }
+  .mdb .mmd { overflow: auto; }
+  .mdb .mmd.done { text-align: center; }
+  .mdb .mmd svg { max-width: 100%; height: auto; }
+  .mdb .mmd-note { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  .mdb .mmd.err .mmd-note { color: #f85149; }
+  .mdb .hl { background: #bb800926; box-shadow: 0 0 0 6px #bb800926; border-radius: 2px; }
   #toast { position: fixed; right: 14px; bottom: 14px; background: #238636; color: #fff; padding: 6px 12px; border-radius: 6px; box-shadow: 0 4px 16px #0008; z-index: 30; max-width: 80vw; overflow-wrap: anywhere; }
   #toast.bad { background: #8e1519; }
 </style>
@@ -102,6 +136,7 @@
       <button id="toggle-side" class="icon" title="Show or hide the file list">☰</button>
       <span id="crumb" class="muted"></span><span id="badge"></span>
       <span class="spacer"></span>
+      <button id="btn-source" class="tbtn" hidden title="Show the Markdown source (it opens rendered)">Source</button>
       <button id="btn-wrap" class="tbtn" disabled title="Wrap long lines (Alt+Z). On for text and Markdown, off for code">Wrap</button>
       <button id="btn-diff" class="tbtn" disabled title="Compare with the last commit (HEAD)">Diff</button>
       <button id="btn-copy" class="tbtn" disabled title="Copy path:lines of the selection, to paste into Claude's prompt (Ctrl+Alt+C)">Copy path:lines</button>
@@ -110,6 +145,7 @@
     <div id="view">
       <div id="editor" hidden></div>
       <div id="diff" hidden></div>
+      <div id="md" hidden></div>
       <div id="msg">Loading the editor…</div>
     </div>
   </main>
@@ -142,6 +178,8 @@ const S = {
   mode: "file",                       // "file" | "diff"
   expanded: new Set(), views: new Map(),
   wrap: new Map(),                    // path -> true/false: Wrap pressed for that file
+  source: new Set(),                  // Markdown files switched to Source
+  mdScroll: new Map(),                // path -> scrollTop of the rendered view
   follow: load("follow") === "1", polled: false,
   search: { case: false, re: false },
 };
@@ -236,13 +274,23 @@ function activeEditor() { return S.mode === "diff" && diffEditor ? diffEditor.ge
 
 /* ------------------------------------------------------------------ views */
 function message(html) {
-  $("editor").hidden = $("diff").hidden = true;
+  $("editor").hidden = $("diff").hidden = $("md").hidden = true;
   $("msg").hidden = false;
   $("msg").innerHTML = html;
 }
 
 function saveView() {
   if (S.open && editor && S.mode === "file" && !$("editor").hidden) S.views.set(S.open.path, editor.saveViewState());
+  if (S.open && !$("md").hidden) S.mdScroll.set(S.open.path, $("md").scrollTop);
+}
+
+// The file (not its diff): Markdown rendered unless switched to Source, anything else in Monaco.
+const previewing = (path) => isMarkdown(path) && !S.source.has(path);
+async function showFile(opts = {}) {
+  S.mode = "file";
+  if (previewing(S.open.path)) return showPreview(opts);
+  await monacoReady;
+  showText(opts);
 }
 
 async function openFile(path, opts = {}) {
@@ -259,8 +307,9 @@ async function openFile(path, opts = {}) {
   revealInTree(path);
   drawBar();
   if (data.text === undefined && !data.deleted) return showOther(data);
-  await monacoReady;
   const diff = opts.mode ? opts.mode === "diff" : S.mode === "diff";
+  if (!diff && !data.deleted && previewing(path)) return showPreview(opts);   // needs no Monaco
+  await monacoReady;
   if ((diff || data.deleted) && canDiff(path)) return showDiff(opts);
   showText(opts);
 }
@@ -270,7 +319,7 @@ function showText({ line, end, keep } = {}) {
   S.mode = "file";
   const m = model(path, data.text);
   if (editor.getModel() !== m) editor.setModel(m);
-  $("msg").hidden = $("diff").hidden = true;
+  $("msg").hidden = $("diff").hidden = $("md").hidden = true;
   $("editor").hidden = false;
   applyWrap();
   if (line) highlight(editor, line, end || line);
@@ -289,7 +338,7 @@ async function showDiff({ line, end, keep } = {}) {
   const original = model(path, head.text, "head"), modified = model(path, data.deleted ? "" : data.text);
   const cur = de.getModel();
   if (!cur || cur.original !== original || cur.modified !== modified) de.setModel({ original, modified });
-  $("msg").hidden = $("editor").hidden = true;
+  $("msg").hidden = $("editor").hidden = $("md").hidden = true;
   $("diff").hidden = false;
   applyWrap();
   const ed = de.getModifiedEditor();
@@ -332,6 +381,7 @@ async function refreshOpen() {
   if (S.open?.path !== path) return;
   S.open.data = data;
   if (data.text === undefined && !data.deleted) return showOther(data);
+  if (S.mode !== "diff" && !data.deleted && previewing(path)) return showPreview({ keep: true });
   if (!monaco) return;
   const ed = activeEditor(), v = ed.saveViewState();
   if (S.mode === "diff" || data.deleted) await showDiff({ keep: true }); else showText({ keep: true });
@@ -361,9 +411,236 @@ function toggleWrap() {
   applyWrap();
 }
 
+/* ------------------------------------------------------------------ markdown */
+// Markdown opens rendered; Source shows it in Monaco. Every block remembers its source lines
+// (data-l="a-b"), so Copy path:lines, search hits and #path:12 links work on the rendered view.
+// The page runs on copilot's origin, so rendered HTML goes through DOMPurify: a script in a
+// repository's Markdown must not be able to act in copilot (or type into Claude's terminal).
+const LIBS = {
+  markdownIt: "https://cdn.jsdelivr.net/npm/markdown-it@15.0.3/+esm",
+  purify: "https://cdn.jsdelivr.net/npm/dompurify@3.5.1/+esm",
+  mermaid: "https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.esm.min.mjs",
+};
+const PURIFY = { FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select", "option"], FORBID_ATTR: ["style"] };
+const isMarkdown = (p) => /\.(md|markdown|mdown|mkdn?|mdwn)$/i.test(p);
+let mdLib = null, mermaidLib = null, mdFrom = "", mmdN = 0;
+const mmdCache = new Map();                 // diagram source -> svg, so re-rendering after an edit doesn't flicker
+
+// A link or image path in a Markdown file -> a repository path (null for URLs and #anchors).
+function repoPath(url, from) {
+  if (!url || /^([a-z][a-z0-9+.-]*:|\/\/|#)/i.test(url)) return null;
+  let parts;
+  try { parts = decodeURIComponent(url.split(/[?#]/)[0]).split("/"); } catch { return null; }
+  const out = url.startsWith("/") ? [] : dirOf(from).split("/").filter(Boolean);
+  for (const x of parts) {
+    if (!x || x === ".") continue;
+    if (x === "..") { if (!out.length) return null; out.pop(); } else out.push(x);
+  }
+  return out.join("/");
+}
+
+function slug(text) { return text.toLowerCase().trim().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-"); }
+
+function loadMd() {
+  mdLib ||= Promise.all([import(LIBS.markdownIt), import(LIBS.purify)]).then(([mi, dp]) => {
+    const md = mi.default({ html: true, linkify: true });
+    md.core.ruler.push("minirex", (state) => {
+      const seen = new Map(), src = state.src.split("\n");
+      state.tokens.forEach((t, i) => {
+        if (t.map && t.nesting >= 0 && t.type !== "inline") {
+          let e = t.map[1];                     // a block's range can end with blank lines (a list's last item)
+          while (e > t.map[0] + 1 && !(src[e - 1] || "").trim()) e--;
+          t.attrSet("data-l", `${t.map[0] + 1}-${e}`);
+        }
+        if (t.type === "heading_open") {        // GitHub-style anchors, prefixed so they can't clash with the page
+          const text = (state.tokens[i + 1].children || []).filter((c) => c.type === "text" || c.type === "code_inline").map((c) => c.content).join("");
+          let id = slug(text);
+          const n = seen.get(id) || 0;
+          seen.set(id, n + 1);
+          t.attrSet("id", "h-" + (n ? `${id}-${n}` : id));
+        }
+      });
+    });
+    md.renderer.rules.fence = (tokens, i) => {
+      const t = tokens[i], lang = t.info.trim().split(/\s+/)[0], l = esc(t.attrGet("data-l"));
+      if (lang.toLowerCase() === "mermaid") return `<div class="mmd" data-l="${l}"><pre><code>${esc(t.content)}</code></pre></div>`;
+      return `<pre data-l="${l}"><code data-lang="${esc(lang)}">${esc(t.content)}</code></pre>`;
+    };
+    const purify = dp.default;
+    purify.addHook("afterSanitizeAttributes", (node) => {
+      if (node.tagName === "A" && /^[a-z][a-z0-9+.-]*:/i.test(node.getAttribute("href") || "")) {
+        node.setAttribute("target", "_blank"); node.setAttribute("rel", "noopener noreferrer");
+      }
+      if (node.tagName === "IMG") {           // repository images come from raw/ (which serves images only)
+        const p = repoPath(node.getAttribute("src"), mdFrom);
+        if (p !== null) node.setAttribute("src", "raw/" + encPath(p));
+      }
+    });
+    return { md, purify };
+  }, (e) => { mdLib = null; throw e; });
+  return mdLib;
+}
+
+// YAML front matter (skills, docs sites) shows as a yaml block, not as a rule and a heading.
+// Same number of lines, so the line numbers stay right.
+function frontMatter(text) {
+  const lines = text.split("\n");
+  if (lines[0].trimEnd() !== "---") return text;
+  const end = lines.findIndex((l, i) => i > 0 && i < 300 && l.trimEnd() === "---");
+  if (end < 0) return text;
+  lines[0] = "```yaml"; lines[end] = "```";
+  return lines.join("\n");
+}
+
+function taskLists(root) {
+  for (const li of root.querySelectorAll("li")) {
+    const host = li.firstElementChild && li.firstElementChild.tagName === "P" && !li.firstChild.data?.trim() ? li.firstElementChild : li;
+    const first = host.firstChild;
+    const m = first && first.nodeType === 3 && /^\[([ xX])\]\s/.exec(first.data);
+    if (!m) continue;
+    first.data = first.data.slice(m[0].length);
+    const box = document.createElement("input");
+    box.type = "checkbox"; box.disabled = true; box.checked = m[1] !== " ";
+    host.insertBefore(box, first);
+    li.classList.add("task");
+  }
+}
+
+async function showPreview({ line, end, keep, anchor } = {}) {
+  const { path, data } = S.open;
+  let lib;
+  try { lib = await loadMd(); }
+  catch { toast("Couldn't load the Markdown renderer; showing the source.", true); S.source.add(path); return showFile({ line, end, keep }); }
+  if (S.open?.path !== path) return;
+  const top = $("md").scrollTop, same = !$("md").hidden && $("md").dataset.path === path;
+  mdFrom = path;
+  const body = document.createElement("div");
+  body.className = "mdb";
+  body.innerHTML = lib.purify.sanitize(lib.md.render(frontMatter(data.text)), PURIFY);
+  taskLists(body);
+  $("md").replaceChildren(body);
+  $("md").dataset.path = path;
+  S.mode = "file";
+  $("msg").hidden = $("editor").hidden = $("diff").hidden = true;
+  $("md").hidden = false;
+  if (line) mdHighlight(line, end || line);
+  else if (anchor) toHeading(anchor);
+  else $("md").scrollTop = keep && same ? top : (S.mdScroll.get(path) || 0);
+  drawBar();
+  colorBlocks(body);
+  drawMermaid(body);
+}
+
+function blockLines(el) { return el.dataset.l.split("-").map(Number); }
+
+function mdHighlight(a, b) {
+  const all = [...$("md").querySelectorAll("[data-l]")];
+  let hits = all.filter((el) => { const [s, e] = blockLines(el); return s <= b && a <= e; });
+  hits = hits.filter((el) => !hits.some((o) => o !== el && el.contains(o)));          // innermost blocks
+  if (!hits.length) { const next = all.find((el) => blockLines(el)[0] >= a); if (next) hits = [next]; }
+  hits.forEach((el) => el.classList.add("hl"));
+  if (hits[0]) hits[0].scrollIntoView({ block: "center" });
+}
+
+function toHeading(frag) {
+  let f = frag;
+  try { f = decodeURIComponent(frag); } catch {}
+  const el = document.getElementById("h-" + f.toLowerCase()) || document.getElementById("h-" + slug(f));
+  if (el && $("md").contains(el)) el.scrollIntoView({ block: "start" });
+}
+
+// The lines of the blocks the selection touches; the file alone when nothing is selected.
+function mdLineRef() {
+  const sel = getSelection();
+  const block = (n) => (n && n.nodeType === 3 ? n.parentElement : n)?.closest?.("[data-l]");
+  if (!sel || sel.isCollapsed || !$("md").contains(sel.anchorNode)) return S.open.path;
+  const r = [block(sel.anchorNode), block(sel.focusNode)].filter((el) => el && $("md").contains(el)).map(blockLines);
+  if (!r.length) return S.open.path;
+  const a = Math.min(...r.map((x) => x[0])), b = Math.max(...r.map((x) => x[1]));
+  return `${S.open.path}:${a === b ? a : a + "-" + b}`;
+}
+
+// Code blocks in the editor's colours, by Monaco's own tokenizers (nothing more to download).
+function langOf(name) {
+  const k = name.toLowerCase();
+  for (const l of monaco.languages.getLanguages()) {
+    if (l.id === k || (l.aliases || []).some((x) => x.toLowerCase() === k) || (l.extensions || []).includes("." + k)) return l.id;
+  }
+  return null;
+}
+async function colorBlocks(root) {
+  const blocks = [...root.querySelectorAll("code[data-lang]")].filter((c) => c.dataset.lang);
+  if (!blocks.length) return;
+  try { await monacoReady; } catch { return; }
+  for (const c of blocks) {
+    const id = langOf(c.dataset.lang);
+    if (!id) continue;
+    const html = await monaco.editor.colorize(c.textContent.replace(/\n$/, ""), id, { tabSize: 4 });
+    if (c.isConnected) c.innerHTML = html.replace(/&nbsp;|\u00a0/g, " ");   // copied code gets real spaces (it's white-space: pre)
+  }
+}
+
+function loadMermaid() {
+  mermaidLib ||= import(LIBS.mermaid).then((m) => {
+    const mermaid = m.default;
+    mermaid.initialize({
+      startOnLoad: false, securityLevel: "strict", theme: "base",
+      fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
+      themeVariables: { darkMode: true, background: "#0d1117", fontSize: "14px",
+        primaryColor: "#1c2128", primaryBorderColor: "#30363d", primaryTextColor: "#e6edf3",
+        secondaryColor: "#161b22", tertiaryColor: "#161b22", lineColor: "#8b949e", textColor: "#e6edf3",
+        noteBkgColor: "#2e2612", noteTextColor: "#e6edf3", noteBorderColor: "#d29922",
+        edgeLabelBackground: "#0d1117", clusterBkg: "#161b22", clusterBorder: "#30363d" },
+    });
+    return mermaid;
+  }, (e) => { mermaidLib = null; throw e; });
+  return mermaidLib;
+}
+async function drawMermaid(root) {
+  const boxes = [...root.querySelectorAll(".mmd")];
+  if (!boxes.length) return;
+  for (const b of boxes) if (!mmdCache.has(b.textContent)) b.insertAdjacentHTML("afterbegin", '<div class="mmd-note">Drawing the diagram…</div>');
+  let mermaid;
+  try { mermaid = await loadMermaid(); }
+  catch { for (const b of boxes) { b.classList.add("err"); b.querySelector(".mmd-note")?.remove(); b.insertAdjacentHTML("afterbegin", `<div class="mmd-note">Couldn't load Mermaid from ${esc(LIBS.mermaid)}.</div>`); } return; }
+  for (const b of boxes) {
+    const src = b.querySelector("code").textContent;
+    let svg = mmdCache.get(src);
+    if (!svg) {
+      const id = "mmd-" + ++mmdN;
+      try { svg = (await mermaid.render(id, src)).svg; }
+      catch (e) {
+        document.getElementById(id)?.remove(); document.getElementById("d" + id)?.remove();   // Mermaid's error leftovers
+        b.classList.add("err"); b.querySelector(".mmd-note")?.remove();
+        b.insertAdjacentHTML("afterbegin", `<div class="mmd-note">Mermaid: ${esc(String(e?.message || e).split("\n")[0])}</div>`);
+        continue;
+      }
+      mmdCache.set(src, svg);
+      if (mmdCache.size > 50) mmdCache.delete(mmdCache.keys().next().value);
+    }
+    if (b.isConnected) { b.innerHTML = svg; b.classList.add("done"); }   // securityLevel "strict": Mermaid sanitizes labels
+  }
+}
+
+$("md").onclick = (e) => {
+  const a = e.target.closest("a[href]");
+  if (!a || !S.open) return;
+  const href = a.getAttribute("href");
+  if (href.startsWith("#")) { e.preventDefault(); toHeading(href.slice(1)); return; }
+  const p = repoPath(href, S.open.path);
+  if (p === null) return;                     // a URL: opens in a new tab
+  e.preventDefault();
+  const frag = href.includes("#") ? href.slice(href.indexOf("#") + 1) : "";
+  const lines = frag.match(/^L(\d+)(?:-L?(\d+))?$/);   // GitHub's #L10-L20
+  if (!S.fileSet.has(p)) { toast(`${p}: not a file in this repository`, true); return; }
+  saveView();
+  openFile(p, lines ? { line: +lines[1], end: +(lines[2] || lines[1]), mode: "file" } : { anchor: frag || undefined, mode: "file" });
+};
+
 /* ------------------------------------------------------------------ copy path:lines */
 function lineRef() {
   if (!S.open) return null;
+  if (!$("md").hidden) return mdLineRef();
   const ed = editor && !$("msg").hidden ? null : activeEditor();
   const sel = ed && ed.getSelection();
   if (!sel) return S.open.path;
@@ -388,7 +665,7 @@ async function copyRef() {
   if (!ref) return;
   const ok = await copyText(ref);
   toast(ok ? `Copied ${ref}` : `Couldn't copy. Select it: ${ref}`, !ok);
-  activeEditor()?.focus();
+  if ($("md").hidden) activeEditor()?.focus();
 }
 
 let toastTimer = null;
@@ -406,8 +683,12 @@ function drawBar() {
   const c = p && S.changes.get(p);
   $("badge").textContent = c ? c.status : ""; $("badge").className = c ? "st-" + c.status : "";
   const text = p && (S.open.data.text !== undefined || S.open.data.deleted);
-  $("btn-wrap").disabled = !(text && monaco);
-  $("btn-wrap").classList.toggle("on", !!(text && monaco) && wrapping());
+  const md = !!text && isMarkdown(p) && !S.open.data.deleted;
+  $("btn-source").hidden = !md;
+  $("btn-source").classList.toggle("on", md && S.mode === "file" && S.source.has(p));
+  const wrappable = !!(text && monaco) && $("md").hidden;
+  $("btn-wrap").disabled = !wrappable;
+  $("btn-wrap").classList.toggle("on", wrappable && wrapping());
   $("btn-diff").disabled = !(text && canDiff(p));
   $("btn-diff").classList.toggle("on", S.mode === "diff" && !!text);
   $("btn-copy").disabled = !p;
@@ -417,7 +698,14 @@ function drawBar() {
 $("btn-diff").onclick = () => {
   if (!S.open) return;
   saveView();
-  if (S.mode === "diff") { S.mode = "file"; showText(); } else showDiff();
+  if (S.mode === "diff") showFile(); else showDiff();
+};
+$("btn-source").onclick = () => {
+  const p = S.open && S.open.path;
+  if (!p || !isMarkdown(p)) return;
+  saveView();
+  if (S.mode === "diff" || !S.source.has(p)) S.source.add(p); else S.source.delete(p);
+  showFile();
 };
 $("btn-copy").onclick = copyRef;
 $("btn-wrap").onclick = toggleWrap;
@@ -600,6 +888,7 @@ document.addEventListener("keydown", (e) => {
   if (mod && !e.shiftKey && e.key.toLowerCase() === "p") { e.preventDefault(); $("side").hidden = false; tab("files"); }
   if (mod && e.shiftKey && e.key.toLowerCase() === "f") { e.preventDefault(); $("side").hidden = false; tab("search"); }
   if (e.altKey && !mod && !e.shiftKey && e.code === "KeyZ") { e.preventDefault(); toggleWrap(); }   // VS Code's key
+  if (mod && e.altKey && e.code === "KeyC" && !$("md").hidden) { e.preventDefault(); copyRef(); }  // Monaco's own in the editor
 });
 
 const side = +load("side");
