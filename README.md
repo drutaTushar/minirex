@@ -1,4 +1,4 @@
-# minirex
+# <img src="minirex/web/icon.svg" alt="" width="36" align="top"> minirex
 
 A tiny Rex-style terminal session daemon, written to learn how Rex, tmux and herdr work under the hood, and **copilot**, which puts Claude Code in a browser next to a live preview of what it's building. A small Python package, standard library only.
 

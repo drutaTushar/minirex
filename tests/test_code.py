@@ -169,6 +169,8 @@ def test_server(repo):
         check("raw: images, sandboxed", st == 200 and raw == PNG and hdrs.get("content-type") == "image/png"
               and "sandbox" in hdrs.get("content-security-policy", ""), (st, hdrs))
         check("raw: only images", get(port, "/raw/src/app.py")[0] == 404 and get(port, "/raw/.env")[0] == 404)
+        st, body, hdrs = get(port, "/icon.svg")
+        check("the page's icon", st == 200 and hdrs.get("content-type") == "image/svg+xml" and body.startswith(b"<svg"), (st, hdrs))
         st, h, _ = get(port, "/api/head" + q(path="src/app.py"))
         st2 = get(port, "/api/head" + q(path="src/new.py"))[0]
         st3, old, _ = get(port, "/api/head" + q(path="docs/old.md"))

@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>minirex copilot</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css">
 <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
@@ -23,7 +24,7 @@
 
   /* ---------- home ---------- */
   #home { max-width: 980px; margin: 0 auto; padding: 40px 24px; }
-  #home h1 { font-size: 22px; margin: 0 0 4px; }
+  #home h1 { font-size: 22px; margin: 0 0 4px; display: flex; align-items: center; gap: 10px; }
   #home .sub { color: var(--muted); margin: 0 0 28px; }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
@@ -44,7 +45,7 @@
   /* ---------- studio ---------- */
   #studio { height: 100%; display: flex; flex-direction: column; }
   #bar { display: flex; align-items: center; gap: 10px; padding: 0 10px; height: 40px; background: var(--panel); border-bottom: 1px solid var(--line); flex: none; }
-  #bar .brand { color: var(--muted); font-weight: 600; }
+  #bar .brand { color: var(--muted); font-weight: 600; display: flex; align-items: center; gap: 6px; }
   #app-title { font-weight: 600; }
   .conv { position: relative; }
   #conv-btn { background: #21262d; border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; cursor: pointer; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -96,14 +97,14 @@
 <body>
 
 <div id="home" hidden>
-  <h1>minirex copilot</h1>
+  <h1><img src="/icon.svg" alt="" width="28" height="28">minirex copilot</h1>
   <p class="sub">Pick an app. Claude works on the left; whatever it builds shows on the right.</p>
   <div class="cards" id="cards"></div>
 </div>
 
 <div id="studio" hidden>
   <header id="bar">
-    <a class="brand" href="/" title="All apps">◧ copilot</a>
+    <a class="brand" href="/" title="All apps"><img src="/icon.svg" alt="" width="18" height="18">copilot</a>
     <span id="app-title"></span>
     <div class="conv">
       <button id="conv-btn" title="Conversations">…</button>

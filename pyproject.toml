@@ -23,7 +23,7 @@ minirex = "minirex.core:main"
 packages = ["minirex"]
 
 [tool.setuptools.package-data]
-minirex = ["web/*.html", "viewer-kit/*.js", "*.mjs"]
+minirex = ["web/*.html", "web/*.svg", "viewer-kit/*.js", "*.mjs"]
 
 [tool.setuptools.dynamic]
 version = { attr = "minirex.core.VERSION" }

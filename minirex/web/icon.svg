@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>minirex</title>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#0d1117" stroke="#30363d" stroke-width="3"/>
+  <path d="M13 21 L24 32 L13 43" fill="none" stroke="#3fb950" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="33" y="14" width="19" height="36" rx="4" fill="#58a6ff"/>
+</svg>

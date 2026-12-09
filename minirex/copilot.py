@@ -48,6 +48,7 @@ from . import core as mrx
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 WEB_PAGE = os.path.join(HERE, "web", "copilot.html")
+ICON = os.path.join(HERE, "web", "icon.svg")
 COOKIE = "minirex_copilot"
 CLAUDE_HOME = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
 MAX_WS_MESSAGE = 4 * 1024 * 1024
@@ -673,6 +674,9 @@ async def route(req):
     p = req.path
     if p == "/favicon.ico":
         return req.respond(204)
+    if p == "/icon.svg":                        # public, like a favicon: the sign-in page has none
+        with open(ICON, "rb") as f:
+            return req.respond(200, f.read(), "image/svg+xml")
     ok = authorize(req)
     if ok is None:
         return None

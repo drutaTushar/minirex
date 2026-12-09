@@ -28,6 +28,7 @@ import sys
 import urllib.parse
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "code.html")
+ICON = os.path.join(os.path.dirname(PAGE), "icon.svg")
 MAX_TEXT = 2 * 1024 * 1024            # larger files aren't shown
 MAX_FILES = 50000
 MAX_RESULTS = 300
@@ -235,6 +236,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if route in ("/", "/index.html"):
                 with open(PAGE, "rb") as f:
                     return self._send(200, f.read(), "text/html; charset=utf-8")
+            if route == "/icon.svg":
+                with open(ICON, "rb") as f:
+                    return self._send(200, f.read(), "image/svg+xml")
             if route == "/api/meta":
                 return self._json(REPO.meta())
             if route == "/api/tree":

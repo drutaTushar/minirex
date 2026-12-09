@@ -188,7 +188,7 @@ def test_installed(orders):
     check("the installed minirex runs", r.stdout.strip() == f"minirex {VERSION}", r)
     assets = mrx("assets", env=env, exe=exe).stdout.strip()
     check("the package carries the page, the viewer kit and the Vite plugin",
-          assets.startswith(tools) and all(os.path.isfile(os.path.join(assets, f)) for f in ("web/copilot.html", "web/code.html", "viewer-kit/kit.js", "vite-copilot.mjs")),
+          assets.startswith(tools) and all(os.path.isfile(os.path.join(assets, f)) for f in ("web/copilot.html", "web/code.html", "web/icon.svg", "viewer-kit/kit.js", "vite-copilot.mjs")),
           assets)
     cp, cookie, banner = start_copilot([exe, "copilot", "--apps", orders], env)
     try:

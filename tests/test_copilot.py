@@ -215,6 +215,9 @@ def run(app_dir, token):
     # -- auth
     st, _, _ = http_req("GET", "/")
     check("no token -> 401", st == 401, st)
+    st, hdrs, body = http_req("GET", "/icon.svg")
+    check("the icon needs no token (like a favicon)", st == 200 and hdrs.get("content-type") == "image/svg+xml"
+          and body.startswith(b"<svg"), (st, hdrs))
     st, hdrs, _ = http_req("GET", f"/app/demo?token={token}&conv=new")
     cookie = hdrs.get("set-cookie", "").split(";")[0]
     check("token -> cookie + redirect without the token",
