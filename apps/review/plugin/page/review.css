@@ -1,0 +1,87 @@
+/* copilot's palette (GitHub dark), so the page sits next to the terminal without a seam */
+:root {
+  color-scheme: dark;
+  --bg: #0d1117; --panel: #161b22; --line: #30363d; --ink: #e6edf3; --muted: #8b949e;
+  --accent: #58a6ff; --live: #3fb950; --warn: #d29922; --bad: #f85149; --claude: #d2a8ff;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+body { display: flex; flex-direction: column; }
+button, select, textarea { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+button { padding: 2px 10px; cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: #238636; border-color: #2ea043; color: #fff; }
+button.primary:hover { background: #2ea043; }
+textarea { width: 100%; padding: 5px 7px; resize: vertical; }
+textarea:focus, select:focus { outline: none; border-color: var(--accent); }
+
+header { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 13px; white-space: nowrap; }
+header select { padding: 2px 6px; max-width: 40%; }
+#where { color: var(--muted); font: 12px ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; }
+#hint { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.grow { flex: 1; }
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
+.dot.on { background: var(--live); }
+
+main { flex: 1; display: flex; min-height: 0; }
+#doc { flex: 1; min-width: 0; overflow: auto; padding: 20px 28px 80px; }
+#side { width: 340px; flex: none; overflow: auto; padding: 12px; border-left: 1px solid var(--line); }
+@media (max-width: 780px) {
+  main { flex-direction: column; }
+  #side { width: auto; max-height: 45%; border-left: 0; border-top: 1px solid var(--line); }
+}
+
+/* the doc: the same Markdown look as copilot's code app */
+.md { font: 14px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; overflow-wrap: break-word; }
+.md > * { max-width: 860px; }
+.md > :first-child { margin-top: 0; }
+.md h1, .md h2, .md h3, .md h4 { margin: 24px 0 12px; font-weight: 600; line-height: 1.25; }
+.md h1 { font-size: 1.9em; padding-bottom: .3em; border-bottom: 1px solid var(--line); }
+.md h2 { font-size: 1.45em; padding-bottom: .3em; border-bottom: 1px solid var(--line); }
+.md h3 { font-size: 1.2em; }
+.md p, .md ul, .md ol, .md blockquote, .md table, .md pre { margin: 0 0 14px; }
+.md ul, .md ol { padding-left: 2em; }
+.md li + li { margin-top: .25em; }
+.md a { color: var(--accent); text-decoration: none; }
+.md a:hover { text-decoration: underline; }
+.md code { font: 85%/1.45 ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace; background: #6e768166; padding: .15em .35em; border-radius: 5px; }
+.md pre { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; overflow: auto; }
+.md pre code { background: none; padding: 0; font-size: 12.5px; }
+.md blockquote { padding: 0 1em; color: var(--muted); border-left: 3px solid var(--line); }
+.md table { border-collapse: collapse; display: block; overflow: auto; }
+.md th, .md td { border: 1px solid var(--line); padding: 5px 12px; }
+.md th { font-weight: 600; background: var(--panel); }
+.md img { max-width: 100%; }
+.md hr { border: 0; border-top: 1px solid var(--line); }
+.md ::selection { background: #388bfd66; }
+
+/* blocks with an open comment, and the flashes: where a thread points, what Claude just changed */
+.md .commented { background: #d2992216; box-shadow: -8px 0 0 -5px var(--warn); border-radius: 3px; }
+.md .focus { animation: focus 1.6s ease-out; }
+.md .changed { animation: changed 3s ease-out; }
+@keyframes focus { from { background: #58a6ff55; } to { background: transparent; } }
+@keyframes changed { from { background: #3fb95055; } to { background: transparent; } }
+
+#add { position: fixed; z-index: 5; background: var(--accent); border-color: var(--accent); color: #0d1117; font-weight: 600; box-shadow: 0 4px 14px #0008; }
+
+/* threads */
+#composer, .thread { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 8px 10px; margin-bottom: 10px; }
+#composer { border-color: var(--accent); }
+.label { font-size: 12px; color: var(--muted); }
+blockquote#c-quote, .thread blockquote { margin: 6px 0; padding: 0 8px; border-left: 3px solid var(--line); color: var(--muted); font-size: 12.5px; white-space: pre-wrap; max-height: 7.5em; overflow: hidden; }
+.row { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+.thread .head { display: flex; align-items: center; gap: 6px; }
+.where { border: 0; padding: 0; background: none; color: var(--accent); font: 12px ui-monospace, monospace; }
+.badge { font-size: 11px; padding: 0 7px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); }
+.waiting .badge { color: var(--warn); border-color: #d2992266; }
+.resolved .badge { color: var(--live); border-color: #3fb95066; }
+.thread.resolved { opacity: .7; }
+.msg { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg b { display: block; font-size: 12px; font-weight: 600; color: var(--muted); }
+.msg.claude b { color: var(--claude); }
+.reply textarea { min-height: 30px; }
+.late { margin: 6px 0 0; font-size: 12px; color: var(--warn); }
+.empty { color: var(--muted); }
+.more { width: 100%; margin-bottom: 10px; color: var(--muted); }
+#toast { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 9; padding: 6px 12px; border: 1px solid var(--bad); border-radius: 6px; background: #3d1d1f; }

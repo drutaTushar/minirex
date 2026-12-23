@@ -118,6 +118,7 @@ The list lives in `~/.minirex/copilot.json` and is re-read on every page load, s
 | `animate` | `animations/*.js` (anime.js scenes) | a player with a scrubber that keeps your place across edits |
 | `landing` | a Vite site | the dev server **Claude starts itself** (`npm run dev`), found by port discovery |
 | `picker` | — | a page served by the app's own **MCP server**: you pick items, Claude reads them with a tool |
+| `review` | `docs/*.md` (it edits them) | a doc-review page from the app's own **plugin**, a two-way channel: a comment reaches Claude without typing, and it answers in the comment's thread |
 
 ```
 <app>/                        app.json  CLAUDE.md  .claude/settings.json  <artifacts>/  viewer/
@@ -128,7 +129,7 @@ minirex/vite-copilot.mjs      Vite plugin: base path /proxy/<port>/, free port, 
 
 A file-based app says `"preview": ["minirex", "preview"]`; copilot runs that with its own minirex, installed or not, and the viewer loads the kit from `kit/kit.js`. A Vite app copies the plugin: `cp "$(minirex assets)/vite-copilot.mjs" .`.
 
-`app.json` names the agent (`claude`), an optional preview command and the artifact files, plus optionally `services` (more servers, each a named tab: `[{"name": "tickets", "run": ["bin/tkt", "serve"], "if": "bin/tkt"}]`, where `if` means "only when this path exists"), `setup` (run once before Claude starts, e.g. `npm install` unless `node_modules` exists) and `empty` (what the right pane says before anything listens). Opening an app:
+`app.json` names the agent (`claude`), an optional preview command and the artifact files, plus optionally `services` (more servers, each a named tab: `[{"name": "tickets", "run": ["bin/tkt", "serve"], "if": "bin/tkt"}]`, where `if` means "only when this path exists"), `setup` (run once before Claude starts, e.g. `npm install` unless `node_modules` exists), `plugins` and `channels` (below) and `empty` (what the right pane says before anything listens). Opening an app:
 
 1. attaches to the app's running Claude session, or starts one with `claude --session-id <uuid>`. The browser only ever gets Claude, never a shell, and copilot only attaches to sessions it started itself;
 2. starts the app's services (the preview, then each of `services`) that aren't running, each as its own minirex session on a port the OS picks (`PORT=0`); minirex's port discovery finds them and the right pane shows them as tabs named after them. Servers Claude starts itself (a Vite dev server, say) show up the same way, as tabs named by port.
@@ -143,6 +144,8 @@ A file-based app says `"preview": ["minirex", "preview"]`; copilot runs that wit
 A code app is defined in minirex itself (`code_app()` in `minirex/apps.py`), so upgrading minirex updates every repository's copy. Only repositories you add show up; there is no default. `minirex code [DIR]` also runs on its own, outside copilot.
 
 **Apps with their own tools.** An app can ship an MCP server in its `.mcp.json`. Claude Code starts it as a child process and talks to it over stdio; the app decides what the tools are and explains them in its `CLAUDE.md`. In `apps/picker` that one Node process also runs the page (Vite), so the browser and Claude share state: the page talks to it over Vite's WebSocket, Claude through tools like `get_picked_items`. Copilot and minirex know nothing about the tools; minirex just sees a child of `claude` listening on a port.
+
+**Plugins and channels.** An app can also bring Claude Code plugins: `"plugins": ["plugin"]` lists plugin folders in the app, which load for the app's conversations only (`--plugin-dir`, nothing installed). `"channels": ["review"]` names those plugins whose MCP server is a [channel](https://code.claude.com/docs/en/channels): it pushes events into the conversation, so something done in the page starts Claude working with nothing typed in the terminal, and Claude answers through the plugin's tools. Copilot adds `--dangerously-load-development-channels plugin:review@inline`, because only Anthropic's allowlisted channel plugins work without it. Claude asks you to confirm that in the terminal whenever a conversation starts or resumes. These two keys don't name an agent: copilot spells them for whichever agent the app runs (only `claude`, for now). `apps/review` is the example. Select text in a doc and comment on it, and Claude gets `<channel source="plugin:review:review" kind="comment" comment_id="c3" file="docs/sample.md" lines="5-8">`, edits the doc, and calls `reply`. The page shows the answer in the thread and highlights what changed. The plugin's server accepts requests only for its own local address, so another web page can't send Claude prompts through it. Channels are a Claude Code research preview: they need a claude.ai or Console login, and on Team and Enterprise plans an admin must enable them.
 
 **Your own apps.** Build the app inside its project and `minirex app add` it. [docs/copilot-apps.md](docs/copilot-apps.md) is a step-by-step guide, written as instructions for a coding agent.
 
@@ -174,11 +177,11 @@ The tests run the checkout's code, with an isolated daemon and home directory.
 
 ```sh
 pip install pyte
-python3 tests/test_minirex.py      # 17 end-to-end checks, using a PTY + pyte as a fake terminal
-python3 tests/test_copilot.py      # 30 checks: auth, WebSocket relay, port discovery, proxy, conversations
-python3 tests/test_apps.py         # 22 checks: preview server, first-run setup, Vite behind the proxy, the picker's MCP round trip
+python3 tests/test_minirex.py      # 19 end-to-end checks, using a PTY + pyte as a fake terminal
+python3 tests/test_copilot.py      # 31 checks: auth, WebSocket relay, port discovery, proxy, conversations
+python3 tests/test_apps.py         # 42 checks: preview server, first-run setup, Vite behind the proxy, the picker's MCP round trip, plugins and the review channel
 python3 tests/test_cli.py          # 29 checks: the minirex command, app list, daemon restart; installs the package with uv into temp dirs
-python3 tests/test_code.py         # 35 checks: minirex code (git, ignore rules, confinement), --code apps, services, Host/Origin/framing
+python3 tests/test_code.py         # 36 checks: minirex code (git, ignore rules, confinement), --code apps, services, Host/Origin/framing
 ```
 
 `tests/fake_anthropic.py` is a tiny stand-in for the Messages API, used to run Claude Code's TUI offline under minirex while recording its streams.

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doc review</title>
+<link rel="stylesheet" href="review.css">
+<script src="review.js" defer></script>
+</head>
+<body>
+<header>
+  <select id="docs" title="Docs in this project"></select>
+  <span id="where"></span>
+  <span class="grow"></span>
+  <span id="hint">Select text in the doc to comment on it</span>
+  <span id="live" class="dot" title="Live updates from the review server"></span>
+</header>
+<main>
+  <article id="doc" class="md"></article>
+  <aside id="side">
+    <form id="composer" hidden>
+      <div class="label">New comment on lines <span id="c-lines"></span></div>
+      <blockquote id="c-quote"></blockquote>
+      <textarea id="c-text" rows="3" placeholder="What should change? Ctrl+Enter sends it to Claude."></textarea>
+      <div class="row"><button type="button" id="c-cancel">Cancel</button><button type="submit" class="primary">Send to Claude</button></div>
+    </form>
+    <div id="threads"></div>
+  </aside>
+</main>
+<button id="add" type="button" hidden>Comment</button>
+<div id="toast" hidden></div>
+</body>
+</html>

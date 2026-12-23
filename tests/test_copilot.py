@@ -241,7 +241,7 @@ def run(app_dir, token):
     w = WSClient("/ws/term?app=demo&conv=new", cookie, origin=f"http://127.0.0.1:{PORT}")
     check("WebSocket upgrade", w.status == 101, w.status)
     w.send_json({"type": "hello", "rows": 30, "cols": 100})
-    out, msgs, ok = w.collect(lambda o, m: b"agent-args:" in o and any(x["type"] == "session" for x in m))
+    out, msgs, ok = w.collect(lambda o, m: re.search(rb"agent-args:.*\n", o) and any(x["type"] == "session" for x in m))
     sess = next((x for x in msgs if x["type"] == "session"), {})
     conv1 = sess.get("conv", "")
     check("agent started with --session-id <new uuid>",
@@ -317,7 +317,7 @@ def run(app_dir, token):
     check("running conversation listed as live", convs.get(conv1, {}).get("live") is True, convs)
     w2 = WSClient(f"/ws/term?app=demo&conv={conv2}", cookie)
     w2.send_json({"type": "hello", "rows": 30, "cols": 100})
-    out, msgs, ok = w2.collect(lambda o, m: b"agent-args:" in o)
+    out, msgs, ok = w2.collect(lambda o, m: re.search(rb"agent-args:.*\n", o))     # the whole line: print() writes it in pieces
     check("opening a past conversation runs --resume <id>", ok and f"--resume {conv2}".encode() in out, (out, msgs))
     w2.close()
 

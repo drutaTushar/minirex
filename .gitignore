@@ -6,3 +6,5 @@ blog/
 build/
 dist/
 *.egg-info/
+.tacit
+

@@ -1,0 +1,9 @@
+{
+  "title": "Doc review (channels demo)",
+  "description": "Comment on a Markdown doc in the page. The comment reaches Claude as a channel event; Claude revises the doc and answers in the comment's thread.",
+  "agent": ["claude"],
+  "plugins": ["plugin"],
+  "channels": ["review"],
+  "setup": {"unless": "plugin/node_modules", "run": ["npm", "install", "--prefix", "plugin", "--no-audit", "--no-fund"]},
+  "empty": "Starting the review page… Claude first asks you to confirm a development channel: answer it in the Claude pane (choose “I am using this for local development”)."
+}

@@ -92,7 +92,64 @@ def load_apps():
 
 
 def agent_argv(app):
-    return list(Config.agent or app.get("agent") or ["claude"])
+    """The agent's command: app.json "agent" (or copilot's --agent), then the flags that load the
+    app's "plugins" and "channels". Those two keys don't depend on the agent; each agent has its
+    own way of spelling them on its command line (AGENT_EXTENSIONS)."""
+    argv = list(Config.agent or app.get("agent") or ["claude"])
+    if app.get("plugins") or app.get("channels"):
+        kind = os.path.basename(str((app.get("agent") or ["claude"])[0]))
+        if kind not in AGENT_EXTENSIONS:
+            raise CopilotError(f'{app["name"]}: app.json "plugins" and "channels" need the claude agent, not {kind!r}')
+        argv += AGENT_EXTENSIONS[kind](app)
+    return argv
+
+
+PLUGIN_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+
+
+def app_plugins(app):
+    """app.json "plugins": folders relative to the app directory, each a Claude Code plugin
+    (.claude-plugin/plugin.json). -> [(name, folder)], named by the manifest as Claude Code names them."""
+    found = []
+    plugins = app.get("plugins") or []
+    if not isinstance(plugins, list):
+        raise CopilotError(f'{app["name"]}: app.json "plugins" must be a list of folders')
+    for rel in plugins:
+        if not isinstance(rel, str) or not rel.strip():
+            raise CopilotError(f'{app["name"]}: app.json "plugins" lists folders, not {rel!r}')
+        folder = os.path.realpath(os.path.join(app["dir"], os.path.expanduser(rel)))
+        try:
+            with open(os.path.join(folder, ".claude-plugin", "plugin.json")) as f:
+                name = json.load(f).get("name") or os.path.basename(folder)
+        except (OSError, ValueError, AttributeError):
+            raise CopilotError(f'{app["name"]}: plugin {rel!r} has no readable .claude-plugin/plugin.json') from None
+        if not isinstance(name, str) or not PLUGIN_NAME.match(name):
+            raise CopilotError(f'{app["name"]}: plugin {rel!r}: bad name {name!r}')
+        found.append((name, folder))
+    return found
+
+
+def claude_extensions(app):
+    """Claude Code's flags for "plugins" and "channels". --plugin-dir loads a plugin for this
+    session only: nothing is installed, and Claude names it <name>@inline. A channel is one of
+    those plugins whose MCP server pushes events into the conversation. It isn't on Anthropic's
+    channel allowlist, so it needs the development flag, and Claude asks the user to confirm
+    that once, in the terminal, whenever a conversation starts or resumes."""
+    plugins = app_plugins(app)
+    names = [name for name, _ in plugins]
+    channels = app.get("channels") or []
+    if not isinstance(channels, list):
+        raise CopilotError(f'{app["name"]}: app.json "channels" must be a list of plugin names')
+    for c in channels:
+        if c not in names:
+            raise CopilotError(f'{app["name"]}: channel {c!r} isn\'t one of the app\'s plugins ({", ".join(names) or "none"})')
+    flags = [flag for _, folder in plugins for flag in ("--plugin-dir", folder)]
+    if channels:
+        flags += ["--dangerously-load-development-channels", *(f"plugin:{c}@inline" for c in channels)]
+    return flags
+
+
+AGENT_EXTENSIONS = {"claude": claude_extensions}    # agent -> its flags for app.json "plugins"/"channels"
 
 
 def service_argv(app, argv):
@@ -388,12 +445,13 @@ async def ensure_agent(app, conv, rows, cols):
     env = {}
     if app.get("kind") == "code" and "TKT_ACTOR" not in os.environ:
         env["TKT_ACTOR"] = f"claude-{conv[:8]}"     # tkt records who changed a ticket; one name per conversation
-    resp = await daemon_call({"op": "new", "name": name, "argv": agent_argv(app) + extra, "cwd": app["dir"],
+    argv = agent_argv(app) + extra
+    resp = await daemon_call({"op": "new", "name": name, "argv": argv, "cwd": app["dir"],
                               "env": session_env(env), "unset": CLAUDE_SESSION_MARKERS, "rows": rows, "cols": cols,
                               "meta": {"copilot": 1, "app": app["name"], "role": "agent", "conv": conv}})
     if not resp.get("ok") and "exists" not in str(resp.get("error")):
         raise CopilotError(resp.get("error") or "could not start the session")
-    log(f"{app['name']}: started {name}: {' '.join(agent_argv(app) + extra)}")
+    log(f"{app['name']}: started {name}: {' '.join(argv)}")
     return name, conv
 
 

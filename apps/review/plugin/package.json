@@ -1,0 +1,13 @@
+{
+  "name": "claude-channel-review",
+  "private": true,
+  "type": "module",
+  "description": "A two-way Claude Code channel: Markdown doc review in a browser page.",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "markdown-it": "^15.2.1"
+  }
+}

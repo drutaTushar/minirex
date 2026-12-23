@@ -40,7 +40,9 @@ drives the app in three ways:
 3. it **calls tools** from your app's own MCP server.
 
 The user can also act in the page, for example by selecting, scrubbing or clicking. Your
-app gets that back to Claude through a status file or an MCP tool. **Claude cannot see the
+app gets that back to Claude through a status file or an MCP tool, which Claude reads when
+it next looks. Or, with a **channel**, the page pushes an event into the conversation and
+Claude acts on it straight away. **Claude cannot see the
 right pane.** Anything Claude needs to know about what rendered, failed, or what the user is
 looking at must reach it as text.
 
@@ -128,6 +130,7 @@ project show up there too.
 | **A. Files and a viewer** | The thing being made is a text file (a diagram, deck, spec, config, dataset). Claude writes it; the page renders it live. | `apps/mermaid`, `apps/slides`, `apps/charts` |
 | **B. A server Claude starts** | The thing being made *is* a web app or site, with its own dev server. | `apps/landing` |
 | **C. The app's own MCP server** | The user does something in the page that Claude must read (picks, selections, form state), or Claude must drive the page beyond writing files. | `apps/picker` |
+| **D. A channel plugin** | Something in the page should *start* Claude working, with nothing typed in the terminal (a review comment, a button), and Claude answers in the page. | `apps/review` |
 
 Patterns combine. Prefer A wherever it works: files are versioned and diffable, and Claude
 already knows how to edit them. Add C for the parts that are not files, such as "what is
@@ -153,6 +156,9 @@ permissions don't leak into normal work on the project:
   # B / C
   package.json  vite.config.js  server.mjs  .mcp.json  public/ or src/
   vite-copilot.mjs              only with Vite: copied from `minirex assets` (section 8)
+  # D
+  plugin/                       a Claude Code plugin: .claude-plugin/plugin.json, .mcp.json,
+                                server.mjs, the page, package.json
 ```
 
 If Claude must also edit project files outside the app directory, allow it in
@@ -170,6 +176,8 @@ files inside a minirex checkout or install by absolute path: use the `minirex` c
   "artifacts": {"dir": "specs", "ext": [".yaml", ".yml"]},
   "services": [{"name": "tickets", "run": ["bin/tkt", "serve"], "if": "bin/tkt"}],
   "setup": {"unless": "node_modules", "run": ["npm", "install", "--no-audit", "--no-fund"]},
+  "plugins": ["plugin"],
+  "channels": ["spec-review"],
   "empty": "Nothing to show yet. Ask Claude to create a spec."
 }
 ```
@@ -178,6 +186,8 @@ files inside a minirex checkout or install by absolute path: use the `minirex` c
 |---|---|
 | `title`, `description` | Shown in copilot's app list. |
 | `agent` | Always `claude`. Extra Claude Code flags may follow, e.g. `["claude", "--model", "sonnet"]`. Copilot appends `--session-id` or `--resume`. |
+| `plugins` | Optional list of Claude Code plugin folders, relative to the app directory, each with `.claude-plugin/plugin.json`. They load for this app's conversations only; nothing is installed. Like `channels`, this key doesn't depend on the agent: copilot turns it into the agent's own flags (`--plugin-dir <folder>` for Claude, the only agent for now). Any other agent is refused. |
+| `channels` | Optional list of plugin names (the `name` in their `plugin.json`) whose MCP servers are channels (pattern D). Each must be one of `plugins`. Copilot adds `--dangerously-load-development-channels plugin:<name>@inline`. |
 | `preview` | Optional command started once per app, in the app directory, with `PORT=0`. `["minirex", "preview"]` runs the same minirex as copilot (installed or not); `python3` is replaced by copilot's own Python. Omit it when Claude or the MCP server starts the server (B, C). |
 | `services` | Optional list of more servers, each a tab named `name` (`^[a-z0-9][a-z0-9_-]{0,40}$`): `run` is the command, started like `preview` (and `bin/tkt`-style relative paths are relative to the app directory); `if` names a path that must exist for it to start. |
 | `artifacts` | Only read by `minirex preview`: the directory and extensions it serves and watches. |
@@ -243,14 +253,14 @@ with `PUT api/file?name=X`, and tell Claude in CLAUDE.md to re-read a file befor
 `apps/excalidraw` does this. You don't have to use the kit, but keep the rest of the
 contract: relative URLs and a status report.
 
-## 8. Patterns B and C: your own server
+## 8. Patterns B, C and D: your own server
 
 ### Requirements for any server shown in the pane
 
 - Listen on `127.0.0.1` on a free port: honour `PORT` if it's set and non-zero, else port 0
   or a port you pick.
-- Stay a descendant of Claude (B: Claude starts it as a background command; C: Claude Code
-  starts it from `.mcp.json`) or of the preview command.
+- Stay a descendant of Claude (B: Claude starts it as a background command; C and D: Claude
+  Code starts it from an `.mcp.json`) or of the preview command.
 - Serve everything from **one port**: page, API, WebSocket. Each extra port becomes another
   tab.
 - Work under a path prefix. Relative URLs are enough for a hand-written page. A framework
@@ -437,6 +447,72 @@ If the page needs a build step or hot reload, run Vite inside the same process i
 - If something is really a file (a document, a dataset), keep it a file and let Claude edit
   it. Use tools for state that isn't a file and for actions in the page.
 
+### D: a channel plugin
+
+In C, Claude *pulls*: the user picks something, types "what about these?", and Claude calls a
+tool. A **channel** *pushes*. The page sends an event, Claude Code drops it into the
+conversation, and Claude acts on it even if nobody typed anything. Claude answers through
+the server's own tools, so the conversation goes both ways. Channels are a Claude Code
+research preview.
+
+The server is a C-style MCP server with two additions, packaged as a **plugin** in a folder of
+the app (`plugin/`) and listed in `app.json`:
+
+```json
+"plugins": ["plugin"],
+"channels": ["review"]
+```
+
+```
+plugin/
+  .claude-plugin/plugin.json    {"name": "review", "channels": [{"server": "review"}], ...}
+  .mcp.json                     {"mcpServers": {"review": {"command": "node",
+                                   "args": ["${CLAUDE_PLUGIN_ROOT}/server.mjs"]}}}
+  server.mjs  page/  package.json
+```
+
+Copilot starts Claude with `--plugin-dir <app>/plugin --dangerously-load-development-channels
+plugin:review@inline`. `@inline` is Claude Code's name for a plugin loaded from a folder.
+The server runs in the app directory; `CLAUDE_PLUGIN_ROOT` is the plugin folder. Install its
+packages with `setup`: `{"unless": "plugin/node_modules", "run": ["npm", "install", "--prefix", "plugin"]}`.
+
+```js
+const mcp = new Server({ name: "review", version: "0.1.0" }, {
+  capabilities: { experimental: { "claude/channel": {} },    // this makes it a channel
+                  tools: {} },                                // and tools make it two-way
+  instructions: 'Comments arrive as <channel kind="comment" comment_id="..." ...>. Act on them, ' +
+                "then answer with the reply tool. The user reads the page, not the terminal.",
+});
+// The page posted a comment: tell Claude. Each meta key becomes an attribute of the tag.
+await mcp.notification({ method: "notifications/claude/channel",
+  params: { content: "> quoted text\n\nthe comment", meta: { kind: "comment", comment_id: "c3" } } });
+```
+
+Claude sees `<channel source="plugin:review:review" kind="comment" comment_id="c3">…</channel>`.
+Events that arrive while Claude is busy wait, and arrive together at its next turn.
+
+- **A channel event is a prompt.** Accept events only from your page. Refuse any request
+  whose `Host` isn't your own `127.0.0.1:<port>` or `localhost:<port>`, and any request that
+  carries a different `Origin`. Copilot's proxy checks its own token first, then sends your
+  address. That blocks DNS rebinding and other sites' pages. Don't declare the
+  permission-relay capability (`claude/channel/permission`): anyone who reaches the port could
+  approve tool use.
+- **Claude asks once per conversation.** Every time a conversation starts or resumes, Claude
+  shows a "development channels" warning in the terminal. The user answers it by choosing
+  *I am using this for local development*. Say so in `empty`.
+- **Events are dropped silently** if Claude wasn't started with the channel (a plain
+  `claude` in the folder), if the org blocks channels (Team and Enterprise admins must enable
+  them), or with Bedrock or Vertex. The server can't tell. Keep what the user sent, in a file,
+  and give Claude a tool to catch up (`list_comments`). Have the page say when an answer is
+  overdue.
+- **Say where the answer goes.** In the server's `instructions` and in CLAUDE.md, tell Claude
+  that the user reads the page, not the terminal, and to reply with the tool.
+- The plugin's tools are called `mcp__plugin_<plugin>_<server>__<tool>`. Allow them with
+  `"mcp__plugin_review_review"`. A plugin's MCP server needs no `enabledMcpjsonServers`.
+
+`apps/review` is the reference: comments on a Markdown doc, `reply` / `list_comments` /
+`show_doc`, an SSE stream for the page, and threads kept in `.review/comments.json`.
+
 ## 9. Teaching Claude: `CLAUDE.md`
 
 Claude only knows what CLAUDE.md, the MCP `instructions` and the tool descriptions tell it.
@@ -490,7 +566,7 @@ a few lines, and use it only when pulling the context with a tool isn't reliable
 ```
 
 - `enabledMcpjsonServers` approves your `.mcp.json` server without a prompt.
-- `mcp__<server>` allows all its tools.
+- `mcp__<server>` allows all its tools. A plugin's server is `mcp__plugin_<plugin>_<server>` (D).
 - `acceptEdits` lets Claude write files without a prompt each time.
 - Allow only the commands the workflow needs. Never allow `Bash(*)`.
 
@@ -509,6 +585,11 @@ Without copilot, first:
   connect to the page's WebSocket, check that page actions show up in tool results, and
   check that the process exits when the client closes.
   `npx @modelcontextprotocol/inspector node server.mjs` is the interactive version.
+- **D:** `claude --plugin-dir ./plugin mcp list` should show `plugin:<name>:<server> … ✔ Connected`.
+  Script the round trip as for C, reading the server's stdout for `notifications/claude/channel`.
+  Then, for real: `claude --plugin-dir ./plugin --dangerously-load-development-channels plugin:<name>@inline`.
+  The startup notice must say *Channels (experimental) messages from plugin:<name>@inline*.
+  It also prints "plugin not installed" for a folder plugin; that's harmless.
 
 Then in copilot:
 
@@ -534,6 +615,8 @@ Then in copilot:
 | Claude edits the wrong file for "this" | no context | `info` / `kit.update()` or a `get_selection` tool, mentioned in CLAUDE.md |
 | Orphaned servers after conversations end | MCP server ignores stdin close | exit on stdin `close` and SIGTERM |
 | A setup step hangs the first open | interactive installer | non-interactive flags; `setup` times out after 10 min |
+| Channel events vanish (D) | Claude started without the channel flag, or the org blocks channels | open the app in copilot (or pass the flag); check the startup notice |
+| Claude answers in the terminal, the page waits (D) | Claude doesn't know the user reads the page | say it in the server's `instructions` and CLAUDE.md |
 
 ## 13. Definition of done
 
@@ -546,4 +629,5 @@ Then in copilot:
 - [ ] `.claude/settings.json` approves exactly what the workflow needs; `.gitignore` has `.preview/`.
 - [ ] No endpoint or tool runs arbitrary commands, and nothing reads or writes outside the app's own files.
 - [ ] MCP server: no stdout logging, connects before serving, exits with stdin, survives two conversations.
+- [ ] Channel (D): in `plugins` and `channels`; accepts only its own Host/Origin; keeps what the user sent and has a catch-up tool.
 - [ ] Tested directly, then end to end in copilot with a real request.

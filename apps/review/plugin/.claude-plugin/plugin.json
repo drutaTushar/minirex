@@ -1,0 +1,8 @@
+{
+  "name": "review",
+  "version": "0.1.0",
+  "description": "Doc review in a browser page: comments on a Markdown doc reach Claude as channel events, and Claude answers in each comment's thread.",
+  "license": "MIT",
+  "keywords": ["channel", "review", "markdown", "minirex"],
+  "channels": [{"server": "review", "displayName": "Doc review"}]
+}
