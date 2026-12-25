@@ -108,7 +108,7 @@ def make_repo(path, tkt=False):
 
 
 def start_code(root):
-    p = subprocess.Popen([sys.executable, tc.MINIREX, "code", root], env=dict(tc.ENV, PORT="0"),
+    p = subprocess.Popen([*tc.MINIREX_CMD, "code", root], env=dict(tc.ENV, PORT="0"),
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     line = p.stdout.readline()
     m = re.search(r"127\.0\.0\.1:(\d+)", line)
@@ -227,7 +227,7 @@ def test_plain(plain):
 
 # --------------------------------------------------------------------------- 2. app add --code
 def mrx(*args):
-    return subprocess.run([sys.executable, tc.MINIREX, *args], env=tc.ENV, capture_output=True, text=True, timeout=60)
+    return subprocess.run([*tc.MINIREX_CMD, *args], env=tc.ENV, capture_output=True, text=True, timeout=60)
 
 
 def test_registry(repo, plain):

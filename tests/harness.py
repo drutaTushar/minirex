@@ -6,6 +6,7 @@ import select
 import struct
 import fcntl
 import termios
+import shlex
 import time
 import subprocess
 import sys
@@ -14,6 +15,8 @@ import pyte
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MINIREX = os.path.join(HERE, "..", "minirex", "__main__.py")   # minirex, run from the checkout
+# MINIREX_CMD runs another build instead, e.g. MINIREX_CMD=/path/to/go-built/minirex
+MINIREX_CMD = shlex.split(os.environ["MINIREX_CMD"]) if os.environ.get("MINIREX_CMD") else [sys.executable, MINIREX]
 
 
 class FakeTerminal:
@@ -24,7 +27,7 @@ class FakeTerminal:
         pid, fd = pty.fork()
         if pid == 0:
             fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-            os.execvpe(sys.executable, [sys.executable, MINIREX] + args, env or os.environ)
+            os.execvpe(MINIREX_CMD[0], MINIREX_CMD + args, env or os.environ)
         self.pid, self.fd = pid, fd
 
     def pump(self, seconds=0.5):
@@ -69,4 +72,4 @@ class FakeTerminal:
 
 
 def mr(*args, env=None):
-    return subprocess.run([sys.executable, MINIREX, *args], capture_output=True, text=True, env=env, timeout=20)
+    return subprocess.run([*MINIREX_CMD, *args], capture_output=True, text=True, env=env, timeout=20)

@@ -27,7 +27,7 @@ VERSION = re.search(r'^VERSION = "([^"]+)"', open(os.path.join(ROOT, "minirex", 
 
 
 def mrx(*args, env=None, cwd=None, exe=None):
-    cmd = [exe] if exe else [sys.executable, tc.MINIREX]
+    cmd = [exe] if exe else list(tc.MINIREX_CMD)
     return subprocess.run(cmd + list(args), env=env or tc.ENV, cwd=cwd, capture_output=True, text=True, timeout=60)
 
 

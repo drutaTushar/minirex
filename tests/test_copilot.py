@@ -7,6 +7,7 @@ import http.client
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -20,7 +21,9 @@ import uuid
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 MINIREX = os.path.join(ROOT, "minirex", "__main__.py")     # the checkout's minirex, not an installed one
-COPILOT = [sys.executable, MINIREX, "copilot"]
+# MINIREX_CMD runs another build instead, e.g. MINIREX_CMD=/path/to/go-built/minirex
+MINIREX_CMD = shlex.split(os.environ["MINIREX_CMD"]) if os.environ.get("MINIREX_CMD") else [sys.executable, MINIREX]
+COPILOT = [*MINIREX_CMD, "copilot"]
 
 TMP = os.path.realpath(tempfile.mkdtemp(prefix="mrx-cp-"))
 CLAUDE_DIR = os.path.join(TMP, "claude")
@@ -263,7 +266,7 @@ def run(app_dir, token):
     check("preview port discovered, pushed to the browser, listed first, named",
           ok and ports[0]["name"] == "preview" and ports[0]["role"] == "service", msgs)
     pport = ports[0]["port"] if ports else 0
-    r = subprocess.run([sys.executable, MINIREX, "ls"], env=ENV, capture_output=True, text=True)
+    r = subprocess.run([*MINIREX_CMD, "ls"], env=ENV, capture_output=True, text=True)
     check("minirex ls shows the preview's port", f"ports {pport}" in r.stdout, r.stdout)
 
     # -- a server the agent starts shows up; the agent's own listening socket never does

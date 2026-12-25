@@ -138,7 +138,7 @@ def test_preview_server():
                        ("decks/.secret", "no"), ("secret.txt", "no")):
         with open(os.path.join(d, path), "w") as f:
             f.write(text)
-    p = subprocess.Popen([sys.executable, tc.MINIREX, "preview"], cwd=d, env=dict(tc.ENV, PORT="0"), stdout=subprocess.PIPE,
+    p = subprocess.Popen([*tc.MINIREX_CMD, "preview"], cwd=d, env=dict(tc.ENV, PORT="0"), stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL, text=True)
     try:
         port = int(re.search(r"127\.0\.0\.1:(\d+)", p.stdout.readline()).group(1))

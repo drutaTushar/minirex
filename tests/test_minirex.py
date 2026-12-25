@@ -8,7 +8,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from harness import FakeTerminal, mr, MINIREX  # noqa: E402
+from harness import FakeTerminal, mr, MINIREX_CMD  # noqa: E402
 
 TMP = tempfile.mkdtemp(prefix="mrx-")
 ENV = dict(os.environ, MINIREX_DIR=TMP, TERM="xterm-256color", PS1="mrx$ ", HOME=TMP)
@@ -29,7 +29,7 @@ def main():
 
     # 2. start a debug watcher in the background, writing to a file
     dbg_out = open(os.path.join(TMP, "debug.txt"), "w")
-    dbg = subprocess.Popen([sys.executable, MINIREX, "debug", "work", "--no-color"], stdout=dbg_out,
+    dbg = subprocess.Popen([*MINIREX_CMD, "debug", "work", "--no-color"], stdout=dbg_out,
                            stderr=subprocess.STDOUT, env=ENV)
     time.sleep(0.5)
 
@@ -87,7 +87,7 @@ def main():
 
     # 9. the recording replays through decode
     casts = os.listdir(os.path.join(TMP, "casts"))
-    r = subprocess.run([sys.executable, MINIREX, "decode", "--no-color", os.path.join(TMP, "casts", casts[0])],
+    r = subprocess.run([*MINIREX_CMD, "decode", "--no-color", os.path.join(TMP, "casts", casts[0])],
                        capture_output=True, text=True)
     check("recorded .cast decodes", "hello-42" in r.stdout and "-> input to app" in r.stdout, r.stdout[-800:])
 
@@ -104,7 +104,7 @@ def main():
     def like_nohup():
         for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT):
             signal.signal(sig, signal.SIG_IGN)
-    r = subprocess.run([sys.executable, MINIREX, "new", "probe", "-d", "--", "sh", "-c",
+    r = subprocess.run([*MINIREX_CMD, "new", "probe", "-d", "--", "sh", "-c",
                         f"grep SigIgn /proc/$$/status > {probe}; sleep 30"],
                        capture_output=True, text=True, env=env2, timeout=20, preexec_fn=like_nohup)
     for _ in range(50):
